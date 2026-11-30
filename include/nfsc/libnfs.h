@@ -737,6 +737,48 @@ struct nfs4_stat_64 {
 EXTERN void nfs4_free_stat64(struct nfs4_stat_64 *st);
 
 /*
+ * Async NFSv4 GETATTR with a caller-provided attribute bitmap.
+ * bitmap_len is the number of uint32_t words.
+ * Like nfs4_lstat64_async(), the last component is not followed if it is
+ * a symlink.
+ *
+ * Function returns
+ *  0 : The command was queued successfully. The callback will be invoked once
+ *      the command completes.
+ * <0 : An error occurred when trying to queue the command.
+ *      The callback will not be invoked.
+ *
+ * When the callback is invoked, status indicates the result:
+ *  0 : Success.
+ *      data is struct fattr4 *, valid only during the callback.
+ * -errno : An error occurred.
+ *          data is the error string.
+ */
+EXTERN int nfs4_getattr_async(struct nfs_context *nfs, const char *path,
+                              const uint32_t *bitmap, uint32_t bitmap_len,
+                              nfs_cb cb, void *private_data);
+
+struct fattr4;
+
+/*
+ * Sync nfs4_getattr(<filename>, <bitmap>)
+ * Same as nfs4_getattr_async(), with the result copied into attrs.
+ * Function returns
+ *      0 : The operation was successful. Call nfs4_free_fattr4(attrs)
+ *          once done with the structure.
+ * -errno : The command failed.
+ */
+EXTERN int nfs4_getattr(struct nfs_context *nfs, const char *path,
+                        const uint32_t *bitmap, uint32_t bitmap_len,
+                        struct fattr4 *attrs);
+
+/*
+ * Free the buffers in a struct fattr4 filled in by nfs4_getattr().
+ * The structure itself is owned by the caller.
+ */
+EXTERN void nfs4_free_fattr4(struct fattr4 *attrs);
+
+/*
  * Async nfs4_stat64(<filename>)
  * Function returns
  *  0 : The command was queued successfully. The callback will be invoked once

@@ -1767,6 +1767,33 @@ nfs4_free_stat64(struct nfs4_stat_64 *st)
 }
 
 int
+nfs4_getattr_async(struct nfs_context *nfs, const char *path,
+                   const uint32_t *bitmap, uint32_t bitmap_len,
+                   nfs_cb cb, void *private_data)
+{
+	switch (nfs->nfsi->version) {
+#ifdef HAVE_NFS4_2
+        case NFS_V4_2:
+#endif
+        case NFS_V4:
+                return nfs4_getattr_bitmap_async(nfs, path, bitmap, bitmap_len,
+                                                 cb, private_data);
+        default:
+                nfs_set_error(nfs, "%s is only supported for NFSv4",
+                              __FUNCTION__);
+                return -1;
+        }
+}
+
+void
+nfs4_free_fattr4(struct fattr4 *attrs)
+{
+        free(attrs->attrmask.bitmap4_val);
+        free(attrs->attr_vals.attrlist4_val);
+        memset(attrs, 0, sizeof(*attrs));
+}
+
+int
 nfs_open2_async(struct nfs_context *nfs, const char *path, int flags,
                 int mode, nfs_cb cb, void *private_data)
 {
