@@ -861,6 +861,7 @@ nfs4_op_chmod(struct nfs_context *nfs, nfs_argop4 *op, struct nfsfh *fh,
 
         op[0].argop = OP_SETATTR;
         saargs = &op[0].nfs_argop4_u.opsetattr;
+        memset(saargs, 0, sizeof(*saargs));
         if (fh) {
                 saargs->stateid.seqid = fh->stateid.seqid;
                 memcpy(saargs->stateid.other, fh->stateid.other, 12);
@@ -886,6 +887,7 @@ nfs4_op_chown(struct nfs_context *nfs, nfs_argop4 *op, struct nfsfh *fh,
 
         op[0].argop = OP_SETATTR;
         saargs = &op[0].nfs_argop4_u.opsetattr;
+        memset(saargs, 0, sizeof(*saargs));
         if (fh) {
                 saargs->stateid.seqid = fh->stateid.seqid;
                 memcpy(saargs->stateid.other, fh->stateid.other, 12);
@@ -911,6 +913,7 @@ nfs4_op_utimes(struct nfs_context *nfs, nfs_argop4 *op, struct nfsfh *fh,
 
         op[0].argop = OP_SETATTR;
         saargs = &op[0].nfs_argop4_u.opsetattr;
+        memset(saargs, 0, sizeof(*saargs));
         if (fh) {
                 saargs->stateid.seqid = fh->stateid.seqid;
                 memcpy(saargs->stateid.other, fh->stateid.other, 12);
