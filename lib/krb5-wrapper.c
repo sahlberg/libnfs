@@ -161,6 +161,9 @@ krb5_auth_init(struct rpc_context *rpc,
         //gss_buffer_desc passwd;
         gss_OID_set_desc mechOidSet;
         gss_OID_set_desc wantMech;
+#ifndef __APPLE__
+        gss_OID_desc mechs[2];
+#endif
 
         auth_data = calloc(1, sizeof(struct private_auth_data));
         if (auth_data == NULL) {
@@ -211,11 +214,20 @@ krb5_auth_init(struct rpc_context *rpc,
         auth_data->cred = GSS_C_NO_CREDENTIAL;
 
         /* Create creds for the user */
-        mechOidSet.count = 1;
         #ifdef __APPLE__
+        mechOidSet.count = 1;
         mechOidSet.elements = discard_const(GSS_SPNEGO_MECHANISM);
         #else
-        mechOidSet.elements = discard_const(&gss_mech_spnego);
+        /*
+         * The context is set up with mech_type, krb5, so the credential
+         * needs a krb5 element too: given one for SPNEGO only, the
+         * mechglue initiates with the default credential instead, and
+         * user_name would be ignored.
+         */
+        mechs[0] = gss_mech_spnego;
+        mechs[1] = spnego_mech_krb5;
+        mechOidSet.count = 2;
+        mechOidSet.elements = mechs;
         #endif
         
         maj = gss_acquire_cred(&min, auth_data->user_name, 0,
