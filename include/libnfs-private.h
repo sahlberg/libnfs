@@ -330,6 +330,9 @@ struct gss_ctx_id_struct;
  */
 #define NFS4_MAX_SLOTS 64
 
+/* Most operations in one COMPOUND that we ask a session for */
+#define NFS4_MAX_OPS 64
+
 /*
  * How long a session may go unused before we send a SEQUENCE just to keep it
  * alive. Any SEQUENCE renews the lease, so ordinary traffic renews it for

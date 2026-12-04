@@ -1419,7 +1419,7 @@ nfs42_op_create_session(struct nfs_context *nfs, nfs_argop4 *op,
         csargs->csa_fore_chan_attrs.ca_maxrequestsize = MAX_FRAGMENT_SIZE;
         csargs->csa_fore_chan_attrs.ca_maxresponsesize = NFS_MAX_RECV_XFER_SIZE;
         csargs->csa_fore_chan_attrs.ca_maxresponsesize_cached = 0;
-        csargs->csa_fore_chan_attrs.ca_maxoperations = 64;
+        csargs->csa_fore_chan_attrs.ca_maxoperations = NFS4_MAX_OPS;
         csargs->csa_fore_chan_attrs.ca_maxrequests = NFS4_MAX_SLOTS;
         csargs->csa_fore_chan_attrs.ca_rdma_ird.ca_rdma_ird_len = 0;
         csargs->csa_fore_chan_attrs.ca_rdma_ird.ca_rdma_ird_val = NULL;
@@ -2090,6 +2090,10 @@ nfs4_lookup_path_send(struct nfs_context *nfs, struct nfs4_cb_data *data)
          * for. */
         num_extra = 1 + !!(data->flags & LOOKUP_FLAG_OPENATTR) +
                 data->filler.max_op;
+        /* At least the GETATTR and READLINK of resolving a symlink */
+        if (num_extra < 2) {
+                num_extra = 2;
+        }
         room = nfs4_max_ops(nfs, data) - 2 - num_extra;
         if (room < 0) {
                 room = 0;
@@ -2575,7 +2579,8 @@ nfs42_mount_2_cb(struct rpc_context *rpc, int status, void *command_data,
                 free_nfs4_cb_data(data);
                 return;
         }
-        rpc->nfs4_max_ops = csresok->csr_fore_chan_attrs.ca_maxoperations;
+        rpc->nfs4_max_ops = MIN(csresok->csr_fore_chan_attrs.ca_maxoperations,
+                                NFS4_MAX_OPS);
         rpc->nfs4_cb_up = !!(csresok->csr_flags &
                              CREATE_SESSION4_FLAG_CONN_BACK_CHAN);
 
