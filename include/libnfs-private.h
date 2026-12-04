@@ -313,6 +313,12 @@ struct tls_context {
 
 #define INC_STATS(rpc, stat) ++((rpc)->stats.stat)
 
+/*
+ * Room for an RPC call header from the xid through an RPCSEC_GSS
+ * credential, which is what RPCSEC_GSSv3 MICs cover.
+ */
+#define RPC_GSS3_MAX_HDR (8 * 4 + 64)
+
 struct gss_ctx_id_struct;
 #ifdef HAVE_NFS4_2
 /*
@@ -698,6 +704,19 @@ struct rpc_context {
         uint32_t gss_proc;      /* control procedure of the next PDU, or 0 */
         char *gss3_label;
         uint32_t gss3_label_len;
+        /*
+         * Multi-principal authentication (RFC 7861 2.7.1.1): the child is
+         * made on a context for the client host principal gss3_host, and
+         * authenticates the user of the first context set up, the inner
+         * one, which is kept here. gss3_mp_hdr is the CREATE call's
+         * header as the server's rcr_mp_auth MIC covers it.
+         */
+        char *gss3_host;
+        struct private_auth_data *gss3_inner_auth;
+        char *gss3_inner_handle;
+        uint32_t gss3_inner_handle_len;
+        uint32_t gss3_mp_hdr[RPC_GSS3_MAX_HDR / 4];
+        uint32_t gss3_mp_hdr_len;
 #endif /* HAVE_LIBKRB5 */
 
         /* Is a server context ? */
@@ -956,6 +975,10 @@ void pdu_set_timeout(struct rpc_context *rpc, struct rpc_pdu *pdu, uint64_t now_
 void rpc_free_pdu(struct rpc_context *rpc, struct rpc_pdu *pdu);
 int rpc_queue_pdu(struct rpc_context *rpc, struct rpc_pdu *pdu);
 int rpc_queue_pdu2(struct rpc_context *rpc, struct rpc_pdu *pdu, int prio);
+#ifdef HAVE_LIBKRB5
+int rpc_gss3_header(struct rpc_pdu *pdu, uint32_t *hdr,
+                    gss_buffer_desc *buf, uint32_t mtype);
+#endif /* HAVE_LIBKRB5 */
 
 /*
  * Nudge the multithreading service thread so it re-runs poll() now rather

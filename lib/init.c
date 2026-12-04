@@ -376,6 +376,29 @@ int rpc_set_gss3_label(struct rpc_context *rpc, const char *label)
 #endif
 }
 
+int rpc_set_gss3_host(struct rpc_context *rpc, const char *principal)
+{
+#ifdef HAVE_LIBKRB5
+        free(rpc->gss3_host);
+        rpc->gss3_host = NULL;
+
+        if (principal == NULL || *principal == '\0') {
+                return 0;
+        }
+        rpc->gss3_host = strdup(principal);
+	if (rpc->gss3_host == NULL) {
+		rpc_set_error(rpc,
+			      "Out of memory: Failed to allocate the principal");
+		return -1;
+	}
+        return 0;
+#else
+        rpc_set_error(rpc, "RPCSEC_GSSv3 needs libnfs built with krb5 "
+                      "support");
+        return -1;
+#endif
+}
+
 int rpc_set_username(struct rpc_context *rpc, const char *username)
 {
 #ifdef HAVE_LIBKRB5
@@ -768,6 +791,11 @@ void rpc_destroy_context(struct rpc_context *rpc)
         free(discard_const(rpc->username));
         free(rpc->context);
         free(rpc->gss3_label);
+        free(rpc->gss3_host);
+        if (rpc->gss3_inner_auth) {
+                krb5_free_auth_data(rpc->gss3_inner_auth);
+        }
+        free(rpc->gss3_inner_handle);
 #endif /* HAVE_LIBKRB5 */
 	free(rpc->server);
 	free(rpc);

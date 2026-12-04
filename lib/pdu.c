@@ -1094,18 +1094,16 @@ static const char *rpc_auth_stat_to_str(uint32_t stat)
 }
 
 #ifdef HAVE_LIBKRB5
-/* The header of a call: six words, then a credential of up to 64 bytes */
-#define RPC_GSS3_MAX_HDR (8 * 4 + 64)
-
 /*
- * RFC 7861 2.3: the verifier of an RPCSEC_GSSv3 reply is a MIC over the
- * header of the call it answers, from the xid through the credential,
- * with the message type changed to REPLY. A child handle shares its
- * parent's GSS context, so a MIC over the seq_num alone would not tell
- * their replies apart.
+ * Copy the header of the call in @pdu, from the xid through the
+ * credential, to @hdr, with the message type set to @mtype, and point
+ * @buf at it. RPCSEC_GSSv3 MICs cover it: with REPLY it is what the
+ * verifier of the reply covers (RFC 7861 2.3), as a child handle shares
+ * its parent's GSS context and a MIC over the seq_num alone would not
+ * tell their replies apart.
  */
-static int rpc_gss3_reply_header(struct rpc_pdu *pdu, uint32_t *hdr,
-                                 gss_buffer_desc *buf)
+int rpc_gss3_header(struct rpc_pdu *pdu, uint32_t *hdr,
+                    gss_buffer_desc *buf, uint32_t mtype)
 {
         uint32_t len = 8 * 4 +
                 ((pdu->msg.body.cbody.cred.oa_length + 3) & ~3U);
@@ -1114,7 +1112,7 @@ static int rpc_gss3_reply_header(struct rpc_pdu *pdu, uint32_t *hdr,
                 return -1;
         }
         memcpy(hdr, &pdu->outdata.data[4], len);
-        hdr[1] = htonl(REPLY);
+        hdr[1] = htonl(mtype);
         buf->value = hdr;
         buf->length = len;
         return 0;
@@ -1304,8 +1302,9 @@ static int rpc_process_reply(struct rpc_context *rpc, ZDR *zdr)
 
                         if (pdu->gss_seqno > 0 &&
                             pdu->gss_version == RPCSEC_GSS_VERS_3) {
-                                if (rpc_gss3_reply_header(pdu, gss3_hdr,
-                                                          &message_buffer) < 0) {
+                                if (rpc_gss3_header(pdu, gss3_hdr,
+                                                    &message_buffer,
+                                                    REPLY) < 0) {
                                         status = RPC_STATUS_ERROR;
                                         data = "Failed to rebuild the RPC "
                                                "header for the verifier";

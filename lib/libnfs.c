@@ -216,6 +216,16 @@ nfs_set_gss3_label(struct nfs_context *nfs, const char *label)
         return 0;
 }
 
+int
+nfs_set_gss3_host(struct nfs_context *nfs, const char *principal)
+{
+        if (rpc_set_gss3_host(nfs->rpc, principal) < 0) {
+                nfs_set_error(nfs, "%s", rpc_get_error(nfs->rpc));
+                return -1;
+        }
+        return 0;
+}
+
 #ifdef HAVE_TLS
 void
 nfs_set_xprtsecurity(struct nfs_context *nfs, enum rpc_xprtsec xprtsec)
@@ -516,6 +526,10 @@ nfs_set_context_args(struct nfs_context *nfs, const char *arg, const char *val)
                 }
 	} else if (nfs->rpc && !strcmp(arg, "gss3label")) {
                 if (nfs_set_gss3_label(nfs, val) < 0) {
+                        return -1;
+                }
+	} else if (nfs->rpc && !strcmp(arg, "gss3host")) {
+                if (nfs_set_gss3_host(nfs, val) < 0) {
                         return -1;
                 }
 #endif
@@ -1067,9 +1081,14 @@ rpc_null_task_gss(struct rpc_context *rpc, int program, int version,
 
 /*
  * RPCSEC_GSS_CREATE (RFC 7861 2.7.1): ask for a child of the context
- * handle bound to an assertion of the label rpc->gss3_label. It is made
- * on the NULL procedure, like the other control procedures, and is
- * protected with integrity or privacy.
+ * handle, bound to an assertion of the label rpc->gss3_label if there is
+ * one. It is made on the NULL procedure, like the other control
+ * procedures, and is protected with integrity or privacy.
+ *
+ * With multi-principal authentication (2.7.1.1) it is made on the host's
+ * context, and carries the user's (inner) handle with a MIC made with the
+ * user's context over this call's header, from the xid through the
+ * credential.
  */
 static struct rpc_pdu *
 rpc_gss3_create_task(struct rpc_context *rpc, int program, int version,
@@ -1077,6 +1096,12 @@ rpc_gss3_create_task(struct rpc_context *rpc, int program, int version,
 {
         rgss3_create_args args;
         rgss3_assertion_u assertion;
+        rgss3_gss_mp_auth mp_auth;
+        uint32_t hdr[RPC_GSS3_MAX_HDR / 4];
+        gss_buffer_desc hdr_buf;
+        gss_buffer_desc mic = GSS_C_EMPTY_BUFFER;
+        uint32_t maj, min;
+        int ret;
 	struct rpc_pdu *pdu;
 
         memset(&assertion, 0, sizeof(assertion));
@@ -1092,8 +1117,10 @@ rpc_gss3_create_task(struct rpc_context *rpc, int program, int version,
         memset(&args, 0, sizeof(args));
         args.rca_mp_auth = NULL;
         args.rca_chan_bind_mic = NULL;
-        args.rca_assertions.rca_assertions_len = 1;
-        args.rca_assertions.rca_assertions_val = &assertion;
+        if (rpc->gss3_label) {
+                args.rca_assertions.rca_assertions_len = 1;
+                args.rca_assertions.rca_assertions_val = &assertion;
+        }
 
         rpc->gss_proc = RPCSEC_GSS_CREATE;
 	pdu = rpc_allocate_pdu(rpc, program, version, 0, cb, private_data,
@@ -1106,7 +1133,37 @@ rpc_gss3_create_task(struct rpc_context *rpc, int program, int version,
 		return NULL;
 	}
 
-	if (zdr_rgss3_create_args(&pdu->zdr, &args) == 0) {
+        if (rpc->gss3_inner_auth) {
+                if (rpc_gss3_header(pdu, hdr, &hdr_buf, CALL) < 0) {
+                        rpc_set_error(rpc, "RPC header too large for "
+                                      "RPCSEC_GSSv3");
+                        rpc_free_pdu(rpc, pdu);
+                        return NULL;
+                }
+                maj = gss_get_mic(&min, rpc->gss3_inner_auth->context,
+                                  GSS_C_QOP_DEFAULT, &hdr_buf, &mic);
+                if (maj != GSS_S_COMPLETE) {
+                        krb5_set_gss_error(rpc, "gss_get_mic", maj, min);
+                        rpc_free_pdu(rpc, pdu);
+                        return NULL;
+                }
+                mp_auth.rgmp_handle.rgmp_handle_len =
+                        rpc->gss3_inner_handle_len;
+                mp_auth.rgmp_handle.rgmp_handle_val = rpc->gss3_inner_handle;
+                mp_auth.rgmp_rpcheader_mic.rgmp_rpcheader_mic_len =
+                        (uint32_t)mic.length;
+                mp_auth.rgmp_rpcheader_mic.rgmp_rpcheader_mic_val = mic.value;
+                args.rca_mp_auth = &mp_auth;
+
+                /* The server's MIC in rcr_mp_auth is over the reply form */
+                memcpy(rpc->gss3_mp_hdr, hdr, hdr_buf.length);
+                rpc->gss3_mp_hdr[1] = htonl(REPLY);
+                rpc->gss3_mp_hdr_len = (uint32_t)hdr_buf.length;
+        }
+
+	ret = zdr_rgss3_create_args(&pdu->zdr, &args);
+        gss_release_buffer(&min, &mic);
+	if (ret == 0) {
 		rpc_set_error(rpc, "ZDR error: Failed to encode "
                               "rgss3_create_args");
 		rpc_free_pdu(rpc, pdu);
@@ -1120,6 +1177,46 @@ rpc_gss3_create_task(struct rpc_context *rpc, int program, int version,
 	}
 
 	return pdu;
+}
+
+/*
+ * RFC 7861 2.7.1.1: a server that authenticated the user as well as the
+ * host returns the inner handle in rcr_mp_auth, with a MIC made with the
+ * user's context over the reply header. Without it the child would act
+ * as the host.
+ */
+static int
+rpc_gss3_check_mp_auth(struct rpc_context *rpc, rgss3_create_res *res)
+{
+        rgss3_gss_mp_auth *mp = res->rcr_mp_auth;
+        gss_buffer_desc hdr_buf, token;
+        uint32_t maj, min;
+
+        if (mp == NULL) {
+                rpc_set_error(rpc, "Server did not accept RPCSEC_GSSv3 "
+                              "multi-principal authentication");
+                return -1;
+        }
+        if (mp->rgmp_handle.rgmp_handle_len != rpc->gss3_inner_handle_len ||
+            memcmp(mp->rgmp_handle.rgmp_handle_val, rpc->gss3_inner_handle,
+                   rpc->gss3_inner_handle_len)) {
+                rpc_set_error(rpc, "Server bound a different inner handle "
+                              "in RPCSEC_GSSv3 multi-principal "
+                              "authentication");
+                return -1;
+        }
+        hdr_buf.value = rpc->gss3_mp_hdr;
+        hdr_buf.length = rpc->gss3_mp_hdr_len;
+        token.value = mp->rgmp_rpcheader_mic.rgmp_rpcheader_mic_val;
+        token.length = mp->rgmp_rpcheader_mic.rgmp_rpcheader_mic_len;
+        maj = gss_verify_mic(&min, rpc->gss3_inner_auth->context,
+                             &hdr_buf, &token, NULL);
+        if (maj != GSS_S_COMPLETE) {
+                krb5_set_gss_error(rpc, "gss_verify_mic of rcr_mp_auth",
+                                   maj, min);
+                return -1;
+        }
+        return 0;
 }
 
 static void
@@ -1143,10 +1240,18 @@ rpc_connect_program_7_cb(struct rpc_context *rpc, int status,
          * without our label would quietly have us act with no label.
          */
         if (res->rcr_handle.rcr_handle_len == 0 ||
-            res->rcr_assertions.rcr_assertions_len != 1 ||
-            res->rcr_assertions.rcr_assertions_val[0].atype != RGSS3_LABEL) {
+            (rpc->gss3_label &&
+             (res->rcr_assertions.rcr_assertions_len != 1 ||
+              res->rcr_assertions.rcr_assertions_val[0].atype !=
+              RGSS3_LABEL))) {
                 rpc_set_error(rpc, "Server did not bind the RPCSEC_GSSv3 "
                               "label assertion");
+		data->cb(rpc, RPC_STATUS_ERROR, rpc_get_error(rpc),
+                         data->private_data);
+		free_rpc_cb_data(data);
+		return;
+        }
+        if (rpc->gss3_inner_auth && rpc_gss3_check_mp_auth(rpc, res) < 0) {
 		data->cb(rpc, RPC_STATUS_ERROR, rpc_get_error(rpc),
                          data->private_data);
 		free_rpc_cb_data(data);
@@ -1176,6 +1281,47 @@ rpc_connect_program_7_cb(struct rpc_context *rpc, int status,
 
 static void
 rpc_connect_program_6_cb(struct rpc_context *rpc, int status,
+                         void *command_data, void *private_data);
+
+/*
+ * Multi-principal authentication: the user's context is up. Keep it as
+ * the inner one, and set up a context for the host principal, on which
+ * the child will be made. rpc_connect_program_6_cb() runs again when it
+ * is up.
+ */
+static int
+rpc_gss3_host_init(struct rpc_context *rpc, struct rpc_cb_data *data)
+{
+        rpc_gss_init_arg gia;
+
+        rpc->gss3_inner_auth = rpc->auth_data;
+        rpc->gss3_inner_handle = rpc->context;
+        rpc->gss3_inner_handle_len = rpc->context_len;
+        rpc->auth_data = NULL;
+        rpc->context = NULL;
+
+        libnfs_authgss_init(rpc);
+        rpc->auth_data = krb5_auth_init(rpc, data->server, rpc->gss3_host,
+                                        rpc->wanted_sec);
+        if (rpc->auth_data == NULL) {
+                return -1;
+        }
+        if (krb5_auth_request(rpc, rpc->auth_data, NULL, 0) < 0) {
+                return -1;
+        }
+        gia.gss_token.gss_token_len =
+                krb5_get_output_token_length(rpc->auth_data);
+        gia.gss_token.gss_token_val =
+                (char *)krb5_get_output_token_buffer(rpc->auth_data);
+        if (rpc_null_task_gss(rpc, data->program, data->version, &gia,
+                              rpc_connect_program_6_cb, data) == NULL) {
+                return -1;
+        }
+        return 0;
+}
+
+static void
+rpc_connect_program_6_cb(struct rpc_context *rpc, int status,
                          void *command_data, void *private_data)
 {
 	struct rpc_cb_data *data = private_data;
@@ -1188,7 +1334,7 @@ rpc_connect_program_6_cb(struct rpc_context *rpc, int status,
 		return;
 	}
 
-        if (rpc->gss3_label) {
+        if (rpc->gss3_label || rpc->gss3_host) {
                 /* RFC 7861 2.7: never with rpc_gss_svc_none */
                 if (rpc->sec != RPC_SEC_KRB5I && rpc->sec != RPC_SEC_KRB5P) {
                         rpc_set_error(rpc, "An RPCSEC_GSSv3 label needs "
@@ -1196,6 +1342,24 @@ rpc_connect_program_6_cb(struct rpc_context *rpc, int status,
                         data->cb(rpc, RPC_STATUS_ERROR, rpc_get_error(rpc),
                                  data->private_data);
                         free_rpc_cb_data(data);
+                        return;
+                }
+                /* RFC 7861 2.7.1.1: multi-principal needs privacy */
+                if (rpc->gss3_host && rpc->sec != RPC_SEC_KRB5P) {
+                        rpc_set_error(rpc, "RPCSEC_GSSv3 multi-principal "
+                                      "authentication needs sec=krb5p");
+                        data->cb(rpc, RPC_STATUS_ERROR, rpc_get_error(rpc),
+                                 data->private_data);
+                        free_rpc_cb_data(data);
+                        return;
+                }
+                if (rpc->gss3_host && rpc->gss3_inner_auth == NULL) {
+                        if (rpc_gss3_host_init(rpc, data) < 0) {
+                                data->cb(rpc, RPC_STATUS_ERROR,
+                                         rpc_get_error(rpc),
+                                         data->private_data);
+                                free_rpc_cb_data(data);
+                        }
                         return;
                 }
                 if (rpc_gss3_create_task(rpc, data->program, data->version,
@@ -1298,6 +1462,15 @@ rpc_connect_program_5_cb(struct rpc_context *rpc, int status,
 
                 rpc->sec = rpc->wanted_sec;
 
+                /* A new connection sets up new contexts */
+                if (rpc->gss3_inner_auth) {
+                        krb5_free_auth_data(rpc->gss3_inner_auth);
+                        rpc->gss3_inner_auth = NULL;
+                }
+                free(rpc->gss3_inner_handle);
+                rpc->gss3_inner_handle = NULL;
+                rpc->gss3_inner_handle_len = 0;
+
                 libnfs_authgss_init(rpc);
                 rpc->auth_data = krb5_auth_init(rpc,
                                                 data->server,
@@ -1331,10 +1504,14 @@ rpc_connect_program_5_cb(struct rpc_context *rpc, int status,
                 }
                 return;
         }
-        /* Don't carry on unlabelled */
-        if (data->program == NFS_PROGRAM && rpc->gss3_label) {
-                rpc_set_error(rpc, "An RPCSEC_GSSv3 label needs "
-                              "sec=krb5i or sec=krb5p");
+        /* Don't carry on without the label or the host */
+        if (data->program == NFS_PROGRAM &&
+            (rpc->gss3_label || rpc->gss3_host)) {
+                rpc_set_error(rpc, "%s", rpc->gss3_host ?
+                              "RPCSEC_GSSv3 multi-principal authentication "
+                              "needs sec=krb5p" :
+                              "An RPCSEC_GSSv3 label needs sec=krb5i or "
+                              "sec=krb5p");
                 data->cb(rpc, RPC_STATUS_ERROR, rpc_get_error(rpc),
                          data->private_data);
                 free_rpc_cb_data(data);

@@ -363,6 +363,9 @@ EXTERN int rpc_set_username(struct rpc_context *rpc, const char *username);
 /* See nfs_set_gss3_label() */
 EXTERN int rpc_set_gss3_label(struct rpc_context *rpc, const char *label);
 
+/* See nfs_set_gss3_host() */
+EXTERN int rpc_set_gss3_host(struct rpc_context *rpc, const char *principal);
+
 
 /*
  * sync rpc_set_timeout()
