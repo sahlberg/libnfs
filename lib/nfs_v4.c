@@ -95,6 +95,7 @@
 #include <string.h>
 #include <assert.h>
 #include <errno.h>
+#include <limits.h>
 #include <time.h>
 #include <sys/types.h>
 #include <sys/stat.h>
@@ -210,6 +211,24 @@ struct nfs4_cb_data {
         /* Data we need when resolving a symlink in the path */
         struct lookup_link_data link;
 
+        /*
+         * A path with more components than fit in one COMPOUND is walked in
+         * several: how many components of path are resolved so far, the
+         * directory they led to, and how many LOOKUPs the COMPOUND in flight
+         * carries. pending is 0 for the COMPOUND that completes the walk.
+         * ops is how many operations that COMPOUND has and reads how many of
+         * them, from the first, change nothing. split is set once the walk
+         * takes more than one COMPOUND.
+         */
+        struct {
+                unsigned int done;
+                unsigned int pending;
+                unsigned int ops;
+                unsigned int reads;
+                int split;
+                struct nfs_fh fh;
+        } walk;
+
         /* Data we need for updating offset in read/write */
         struct rw_data rw_data;
 };
@@ -306,6 +325,7 @@ free_nfs4_cb_data(struct nfs4_cb_data *data)
         }
 #endif        
         free(data->path);
+        free(data->walk.fh.val);
         free(data->filler.data);
         if (data->filler.blob0.val && data->filler.blob0.free) {
                 data->filler.blob0.free(data->filler.blob0.val);
@@ -741,10 +761,79 @@ nfs4_num_path_components(struct nfs_context *nfs, const char *path)
 {
         int i;
 
+        if (path[1] == '\0') {
+                return 0;
+        }
         for (i = 0; (path = strchr(path, '/')); path++, i++)
                 ;
 
         return i;
+}
+
+/*
+ * NFSv4.0 cannot ask a server how many operations it takes in one COMPOUND.
+ * A walk goes out whole, as it always has, unless the server has refused a
+ * COMPOUND that long. What it refuses is walked 16 operations at a time,
+ * which is what Linux nfsd took up to at least v5.15.
+ */
+#define NFS40_MAX_OPS 16
+
+/* Most operations for the next COMPOUND of a walk, counting a SEQUENCE */
+static int
+nfs4_max_ops(struct nfs_context *nfs, struct nfs4_cb_data *data)
+{
+#ifdef HAVE_NFS4_2
+        if (nfs_has_sessions(nfs) && nfs->rpc->nfs4_session_valid) {
+                return nfs->rpc->nfs4_max_ops;
+        }
+#endif /* HAVE_NFS4_2 */
+        if (nfs_has_sessions(nfs) || data->walk.split) {
+                return NFS40_MAX_OPS;
+        }
+        /* Less than what was refused: no SEQUENCE is sent */
+        return nfs->rpc->nfs40_refused_ops ? (int)nfs->rpc->nfs40_refused_ops :
+                INT_MAX;
+}
+
+/*
+ * An NFSv4.0 server says NFS4ERR_RESOURCE for a COMPOUND it finds too long,
+ * and for other things. Note where it stopped. Returns whether the walk can
+ * go on in shorter COMPOUNDs, which it can if nothing that ran changed
+ * anything.
+ */
+static int
+nfs40_too_many_ops(struct nfs_context *nfs, struct nfs4_cb_data *data,
+                   COMPOUND4res *res)
+{
+        uint32_t len = res->resarray.resarray_len;
+        uint32_t i, stop;
+
+        if (nfs_has_sessions(nfs) || res->status != NFS4ERR_RESOURCE ||
+            data->walk.ops < NFS40_MAX_OPS ||
+            (len && len < NFS40_MAX_OPS - 1)) {
+                return 0;
+        }
+        /* No results at all: refused before any of it ran */
+        stop = len ? len : data->walk.ops;
+        if (nfs->rpc->nfs40_refused_ops == 0 ||
+            nfs->rpc->nfs40_refused_ops > stop) {
+                nfs->rpc->nfs40_refused_ops = stop;
+        }
+        /* All but the last result ran. Past the walk, these are what the
+         * trailing operations begin with. */
+        for (i = data->walk.reads; i + 1 < len; i++) {
+                switch (res->resarray.resarray_val[i].resop) {
+                case OP_ACCESS:
+                case OP_GETFH:
+                case OP_LOOKUP:
+                case OP_PUTFH:
+                case OP_SAVEFH:
+                        break;
+                default:
+                        return 0;
+                }
+        }
+        return 1;
 }
 
 static int
@@ -1565,57 +1654,54 @@ nfs4_start_compound(struct nfs_context *nfs, nfs_argop4 *op)
         return 0;
 }
 
+/*
+ * Start a COMPOUND at the directory the walk of data->path has reached and
+ * LOOKUP the next count components. path is a copy of data->path that the
+ * LOOKUPs point into. size is the encode buffer space the LOOKUPs take.
+ */
 static int
-nfs4_allocate_op(struct nfs_context *nfs, nfs_argop4 **op,
-                 char *path, int num_extra)
+nfs4_allocate_op(struct nfs_context *nfs, struct nfs4_cb_data *data,
+                 nfs_argop4 **op, char *path, int count, int num_extra,
+                 size_t *size)
 {
-        char *ptr;
-        int i, count;
+        char *ptr = path;
+        unsigned int n;
+        int i;
 
-        *op = NULL;
+        *size = 0;
 
-        count = nfs4_num_path_components(nfs, path);
-
-        /*
-         * The array holds a leading SEQUENCE for NFSv4.2, the PUTFH or
-         * PUTROOTFH, one LOOKUP per path component, the trailing GETATTR, and
-         * whatever the caller said it would add on top. That is exact rather
-         * than generous: NFSv4.0 leaves one entry spare where 4.2 puts its
-         * SEQUENCE, so a caller that adds more than num_extra operations
-         * overruns this.
-         */
-        *op = malloc(sizeof(**op) * (3 + count + num_extra));
+        /* A leading SEQUENCE for NFSv4.1+, the PUTFH or PUTROOTFH, the
+         * LOOKUPs and what the caller adds. */
+        *op = malloc(sizeof(**op) * (2 + count + num_extra));
         if (*op == NULL) {
                 nfs_set_error(nfs, "Failed to allocate op array");
                 return -1;
         }
 
         i = nfs4_start_compound(nfs, *op);
-        if (nfs->nfsi->rootfh.len) {
+        if (data->walk.fh.len || nfs->nfsi->rootfh.len) {
                 struct nfsfh fh;
 
-                fh.fh.len = nfs->nfsi->rootfh.len;
-                fh.fh.val = nfs->nfsi->rootfh.val;
+                fh.fh = data->walk.fh.len ? data->walk.fh : nfs->nfsi->rootfh;
                 i += nfs4_op_putfh(nfs, &(*op)[i], &fh);
         } else {
                 i += nfs4_op_putrootfh(nfs, &(*op)[i]);
         }
 
-        ptr = &path[1];
-        while (ptr && *ptr != 0) {
-                char *tmp;
+        for (n = 0; n < data->walk.done; n++) {
+                ptr = strchr(ptr + 1, '/');
+        }
+        while (count-- > 0) {
+                char *name = ptr + 1;
 
-                tmp = strchr(ptr, '/');
-                if (tmp) {
-                        *tmp = 0;
-                        tmp = tmp + 1;
+                ptr = strchr(name, '/');
+                if (ptr) {
+                        *ptr = 0;
                 }
-                i += nfs4_op_lookup(nfs, &(*op)[i], ptr); 
-
-                ptr = tmp;
-        }                
-
-        i += nfs4_op_getattr(nfs, &(*op)[i], standard_attributes, 2);
+                i += nfs4_op_lookup(nfs, &(*op)[i], name);
+                /* opcode, length and padding */
+                *size += 12 + strlen(name);
+        }
 
         return i;
 }
@@ -1624,6 +1710,8 @@ static int
 nfs4_lookup_path_async(struct nfs_context *nfs,
                        struct nfs4_cb_data *data,
                        rpc_cb cb);
+static int
+nfs4_lookup_path_send(struct nfs_context *nfs, struct nfs4_cb_data *data);
 
 /* Fails and completes data once a lookup has followed too many symlinks */
 static int
@@ -1750,6 +1838,7 @@ nfs4_lookup_path_1_cb(struct rpc_context *rpc, int status, void *command_data,
         COMPOUND4args args;
         nfs_argop4 *op;
         COMPOUND4res *res = command_data;
+        size_t size;
         int i;
         int resolve_link = 0;
         char *path, *tmp;
@@ -1773,6 +1862,15 @@ nfs4_lookup_path_1_cb(struct rpc_context *rpc, int status, void *command_data,
                 free_nfs4_cb_data(data);
                 return;
         }
+        if (nfs40_too_many_ops(nfs, data, res)) {
+                data->walk.split = 1;
+                if (nfs4_lookup_path_send(nfs, data) < 0) {
+                        data->cb(-ENOMEM, nfs, nfs_get_error(nfs),
+                                 data->private_data);
+                        free_nfs4_cb_data(data);
+                }
+                return;
+        }
         if (res->status != NFS4_OK &&
             res->status != NFS4ERR_SYMLINK) {
                 if (nfs->nfsi->version == NFS_V4 &&
@@ -1787,6 +1885,37 @@ nfs4_lookup_path_1_cb(struct rpc_context *rpc, int status, void *command_data,
                 data->cb(nfsstat4_to_errno(res->status), nfs,
                          nfs_get_error(nfs), data->private_data);
                 free_nfs4_cb_data(data);
+                return;
+        }
+
+        if (res->status == NFS4_OK && data->walk.pending) {
+                GETFH4resok *gfhresok;
+                char *fh;
+
+                if ((gfhresok = nfs4_find_getfh(nfs, data, res)) == NULL) {
+                        return;
+                }
+                fh = malloc(gfhresok->object.nfs_fh4_len);
+                if (fh == NULL) {
+                        nfs_set_error(nfs, "Out of memory. Failed to "
+                                      "allocate filehandle.");
+                        data->cb(-ENOMEM, nfs, nfs_get_error(nfs),
+                                 data->private_data);
+                        free_nfs4_cb_data(data);
+                        return;
+                }
+                memcpy(fh, gfhresok->object.nfs_fh4_val,
+                       gfhresok->object.nfs_fh4_len);
+                free(data->walk.fh.val);
+                data->walk.fh.val = fh;
+                data->walk.fh.len = gfhresok->object.nfs_fh4_len;
+                data->walk.done += data->walk.pending;
+
+                if (nfs4_lookup_path_send(nfs, data) < 0) {
+                        data->cb(-ENOMEM, nfs, nfs_get_error(nfs),
+                                 data->private_data);
+                        free_nfs4_cb_data(data);
+                }
                 return;
         }
 
@@ -1846,7 +1975,7 @@ nfs4_lookup_path_1_cb(struct rpc_context *rpc, int status, void *command_data,
         }
 
         /* Find the lookup that failed and the associated fh */
-        data->link.idx = 0;
+        data->link.idx = data->walk.done;
         for (i = 0; i < (int)res->resarray.resarray_len; i++) {
                 if (res->resarray.resarray_val[i].resop == OP_LOOKUP) {
                         if (res->resarray.resarray_val[i].nfs_resop4_u.oplookup.status == NFS4ERR_SYMLINK) {
@@ -1908,14 +2037,18 @@ nfs4_lookup_path_1_cb(struct rpc_context *rpc, int status, void *command_data,
                 *tmp = 0;
         }
 
-        /* We need to resolve the symlink */
-        if ((i = nfs4_allocate_op(nfs, &op, path, 1)) < 0) {
+        /* We need to resolve the symlink. It is within reach of the
+         * COMPOUND that found it, so this one starts where that one did. */
+        if ((i = nfs4_allocate_op(nfs, data, &op, path,
+                                  nfs4_num_path_components(nfs, path) -
+                                  data->walk.done, 2, &size)) < 0) {
                 data->cb(-ENOMEM, nfs, nfs_get_error(nfs), data->private_data);
                 free_nfs4_cb_data(data);
                 free(path);
                 return;
         }
 
+        i += nfs4_op_getattr(nfs, &op[i], standard_attributes, 2);
         /* Append a READLINK command */
         i += nfs4_op_readlink(nfs, &op[i]);
 
@@ -1923,8 +2056,8 @@ nfs4_lookup_path_1_cb(struct rpc_context *rpc, int status, void *command_data,
         args.argarray.argarray_len = i;
         args.argarray.argarray_val = op;
 
-        if (rpc_nfs4_compound_task(nfs->rpc, nfs4_lookup_path_2_cb, &args,
-                                   data) == NULL) {
+        if (rpc_nfs4_compound_task2(nfs->rpc, nfs4_lookup_path_2_cb, &args,
+                                    data, size) == NULL) {
                 nfs_set_error(nfs, "Failed to queue READLINK command. %s",
                               nfs_get_error(nfs));
                 data->cb(-ENOMEM, nfs, nfs_get_error(nfs), data->private_data);
@@ -1937,61 +2070,79 @@ nfs4_lookup_path_1_cb(struct rpc_context *rpc, int status, void *command_data,
         free(op);
 }
 
+/* Send the next COMPOUND of the walk of data->path */
 static int
-nfs4_lookup_path_async(struct nfs_context *nfs,
-                       struct nfs4_cb_data *data,
-                       rpc_cb cb)
+nfs4_lookup_path_send(struct nfs_context *nfs, struct nfs4_cb_data *data)
 {
         COMPOUND4args args;
         nfs_argop4 *op;
         char *path;
-        int i, num_op;
+        size_t size;
+        int i, count, room, num_extra;
 
-        path = nfs4_resolve_path(nfs, data->path);
-        if (path == NULL) {
-                return -1;
-        }
-        free(data->path);
-        data->path = path;
-
-        path = strdup(path);
+        path = strdup(data->path);
         if (path == NULL) {
                 return -1;
         }
 
-        if ((i = nfs4_allocate_op(nfs, &op, path,
-                                  data->filler.max_op +
-                                  ((data->flags & LOOKUP_FLAG_OPENATTR) ?
-                                   1 : 0))) < 0) {
+        /* The GETATTR and what else follows the LOOKUPs to complete the
+         * walk, and how many LOOKUPs that, SEQUENCE and PUTFH leave room
+         * for. */
+        num_extra = 1 + !!(data->flags & LOOKUP_FLAG_OPENATTR) +
+                data->filler.max_op;
+        room = nfs4_max_ops(nfs, data) - 2 - num_extra;
+        if (room < 0) {
+                room = 0;
+        }
+        count = nfs4_num_path_components(nfs, path) - data->walk.done;
+        data->walk.pending = 0;
+        if (count > room) {
+                /* Too deep. LOOKUP what fits next to a GETFH and come back
+                 * for the rest. */
+                data->walk.split = 1;
+                num_extra = 1;
+                room = nfs4_max_ops(nfs, data) - 2 - num_extra;
+                if (room < 1) {
+                        room = 1;
+                }
+                if (count > room) {
+                        count = room;
+                }
+                data->walk.pending = count;
+        }
+
+        if ((i = nfs4_allocate_op(nfs, data, &op, path, count, num_extra,
+                                  &size)) < 0) {
                 free(path);
                 return -1;
         }
 
-        /*
-         * Switch to the named attribute directory of whatever the path
-         * resolved to, so the operations the filler adds land there.
-         */
-        if (data->flags & LOOKUP_FLAG_OPENATTR) {
-                i += nfs4_op_openattr(nfs, &op[i],
-                                      !!(data->flags &
-                                         LOOKUP_FLAG_OPENATTR_CREATE));
+        if (data->walk.pending) {
+                i += nfs4_op_getfh(nfs, &op[i]);
+        } else {
+                int num_op;
+
+                i += nfs4_op_getattr(nfs, &op[i], standard_attributes, 2);
+                data->walk.reads = i;
+
+                if (data->flags & LOOKUP_FLAG_OPENATTR) {
+                        i += nfs4_op_openattr(nfs, &op[i],
+                                              !!(data->flags &
+                                                 LOOKUP_FLAG_OPENATTR_CREATE));
+                }
+
+                num_op = data->filler.func(data, &op[i]);
+                assert(num_op <= data->filler.max_op);
+                i += num_op;
         }
 
-        num_op = data->filler.func(data, &op[i]);
-        /*
-         * nfs4_allocate_op() sized the array from max_op, so a filler that
-         * returns more than it promised has already written past the end of
-         * it. Catch that here rather than letting it corrupt the heap.
-         */
-        assert(num_op <= data->filler.max_op);
-        data->continue_cb = cb;
-
+        data->walk.ops = i;
         memset(&args, 0, sizeof(args));
-        args.argarray.argarray_len = i + num_op;
+        args.argarray.argarray_len = i;
         args.argarray.argarray_val = op;
 
-        if (rpc_nfs4_compound_task(nfs->rpc, nfs4_lookup_path_1_cb, &args,
-                                   data) == NULL) {
+        if (rpc_nfs4_compound_task2(nfs->rpc, nfs4_lookup_path_1_cb, &args,
+                                    data, size) == NULL) {
                 nfs_set_error(nfs, "Failed to queue LOOKUP command. %s",
                               rpc_get_error(nfs->rpc));
                 free(path);
@@ -2002,6 +2153,31 @@ nfs4_lookup_path_async(struct nfs_context *nfs,
         free(path);
         free(op);
         return 0;
+}
+
+static int
+nfs4_lookup_path_async(struct nfs_context *nfs,
+                       struct nfs4_cb_data *data,
+                       rpc_cb cb)
+{
+        char *path;
+
+        path = nfs4_resolve_path(nfs, data->path);
+        if (path == NULL) {
+                return -1;
+        }
+        free(data->path);
+        data->path = path;
+        data->continue_cb = cb;
+
+        /* Walk it from the root */
+        data->walk.done = 0;
+        data->walk.split = 0;
+        free(data->walk.fh.val);
+        data->walk.fh.val = NULL;
+        data->walk.fh.len = 0;
+
+        return nfs4_lookup_path_send(nfs, data);
 }
 
 static int
@@ -2399,6 +2575,7 @@ nfs42_mount_2_cb(struct rpc_context *rpc, int status, void *command_data,
                 free_nfs4_cb_data(data);
                 return;
         }
+        rpc->nfs4_max_ops = csresok->csr_fore_chan_attrs.ca_maxoperations;
         rpc->nfs4_cb_up = !!(csresok->csr_flags &
                              CREATE_SESSION4_FLAG_CONN_BACK_CHAN);
 

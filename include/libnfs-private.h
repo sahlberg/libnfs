@@ -374,6 +374,9 @@ struct rpc_context {
 	uint64_t error_generation;
 	/* Set/read only by the RPC service owner; cleared by context destruction. */
 	uint32_t nfs40_state_error;
+	/* Where the NFSv4.0 server stopped in the shortest COMPOUND it refused
+	 * as too long, 0 if it has refused none. */
+	uint32_t nfs40_refused_ops;
 
         uint32_t program;
         uint32_t version;
@@ -492,6 +495,8 @@ struct rpc_context {
 	uint32_t nfs4_slot_count;
 	uint32_t nfs4_slots_in_use;
 	uint32_t nfs4_slot_hint;
+	/* Most operations the server takes in one COMPOUND on this session. */
+	uint32_t nfs4_max_ops;
 	/* When the session next needs a SEQUENCE to keep its lease alive. */
 	uint64_t nfs4_renew_due;
 	int nfs4_session_valid;
