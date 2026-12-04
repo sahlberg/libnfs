@@ -603,13 +603,7 @@ nfs4_pdu_take_slot(struct rpc_context *rpc, struct rpc_pdu *pdu)
         return 0;
 }
 
-/*
- * A server that answers SEQUENCE with an error leaves the slot's sequence id
- * as it was (RFC 8881 2.10.6.1.2), so the slot here has to take it back or
- * its later requests are NFS4ERR_SEQ_MISORDERED. Not for
- * NFS4ERR_SEQ_FALSE_RETRY or a pdu that was sent twice: there the server may
- * hold this sequence id from an earlier copy.
- */
+/* A SEQUENCE error leaves the server's slot as it was (RFC 8881 2.10.6.1.2) */
 void
 nfs4_pdu_sequence_refused(struct rpc_pdu *pdu, const COMPOUND4res *res)
 {

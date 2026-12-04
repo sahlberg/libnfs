@@ -841,9 +841,7 @@ rpc_cb cb;
          *
          * nfs4_slot_sent says the pdu put bytes on the wire at some point. A
          * pdu that took a slot and never did has to give its sequence id back
-         * as well, or the slot is left with a gap the server rejects. It is
-         * cleared again for a pdu the server refused at SEQUENCE, which did
-         * not use its sequence id either.
+         * as well, or the slot is left with a gap the server rejects.
          */
         uint32_t nfs4_needs_slot:1;
         uint32_t nfs4_slot_held:1;
