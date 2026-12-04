@@ -249,6 +249,10 @@ Arguments supported by libnfs are :
                      Default value of 'retrans' is 2.
  sec=<krb5|krb5i|krb5p>
                    : Specify the security mode.
+ gss3label=<label> : Assert this LSM label, such as an SELinux context, for
+                     every call, with RPCSEC_GSSv3 (RFC 7861). Needs sec=krb5i
+                     or sec=krb5p and a server that accepts the label. The
+                     mount fails otherwise.
  xprtsec=<none|tls|mtls>
                    : Specify the transport security mode.
                      none : No TLS security. This is the default.

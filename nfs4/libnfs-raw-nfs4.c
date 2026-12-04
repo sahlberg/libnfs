@@ -4735,6 +4735,7 @@ zdr_rpc_gss_cred_t (ZDR *zdrs, rpc_gss_cred_t *objp)
 		 return FALSE;
 	switch (objp->vers) {
 	case RPCSEC_GSS_VERS_1:
+	case RPCSEC_GSS_VERS_3:
 		 if (!zdr_rpc_gss_cred_vers_1_t (zdrs, &objp->rpc_gss_cred_t_u.rpc_gss_cred_vers_1_t))
 			 return FALSE;
 		break;
@@ -4774,6 +4775,163 @@ zdr_rpc_gss_integ_data (ZDR *zdrs, rpc_gss_integ_data *objp)
 	 if (!zdr_bytes (zdrs, (char **)&objp->databody_integ.databody_integ_val, &objp->databody_integ.databody_integ_len, ~0))
 		 return FALSE;
 	 if (!zdr_bytes (zdrs, (char **)&objp->checksum.checksum_val, &objp->checksum.checksum_len, ~0))
+		 return FALSE;
+	return TRUE;
+}
+
+uint32_t
+zdr_rgss3_gss_mp_auth (ZDR *zdrs, rgss3_gss_mp_auth *objp)
+{
+	 if (!zdr_bytes (zdrs, (char **)&objp->rgmp_handle.rgmp_handle_val, &objp->rgmp_handle.rgmp_handle_len, ~0))
+		 return FALSE;
+	 if (!zdr_bytes (zdrs, (char **)&objp->rgmp_rpcheader_mic.rgmp_rpcheader_mic_val, &objp->rgmp_rpcheader_mic.rgmp_rpcheader_mic_len, ~0))
+		 return FALSE;
+	return TRUE;
+}
+
+uint32_t
+zdr_rgss3_chan_binding (ZDR *zdrs, rgss3_chan_binding *objp)
+{
+	 if (!zdr_bytes (zdrs, (char **)&objp->rgss3_chan_binding_val, &objp->rgss3_chan_binding_len, ~0))
+		 return FALSE;
+	return TRUE;
+}
+
+uint32_t
+zdr_rgss3_lfs (ZDR *zdrs, rgss3_lfs *objp)
+{
+	 if (!zdr_u_int (zdrs, &objp->rlf_lfs_id))
+		 return FALSE;
+	 if (!zdr_u_int (zdrs, &objp->rlf_pi_id))
+		 return FALSE;
+	return TRUE;
+}
+
+uint32_t
+zdr_rgss3_label (ZDR *zdrs, rgss3_label *objp)
+{
+	 if (!zdr_rgss3_lfs (zdrs, &objp->rl_lfs))
+		 return FALSE;
+	 if (!zdr_bytes (zdrs, (char **)&objp->rl_label.rl_label_val, &objp->rl_label.rl_label_len, ~0))
+		 return FALSE;
+	return TRUE;
+}
+
+uint32_t
+zdr_rgss3_privs (ZDR *zdrs, rgss3_privs *objp)
+{
+	 if (!zdr_array (zdrs, (char **)&objp->rp_name.rp_name_val, &objp->rp_name.rp_name_len, ~0,
+		sizeof (utf8str_cs), (zdrproc_t) zdr_utf8str_cs))
+		 return FALSE;
+	 if (!zdr_bytes (zdrs, (char **)&objp->rp_privilege.rp_privilege_val, &objp->rp_privilege.rp_privilege_len, ~0))
+		 return FALSE;
+	return TRUE;
+}
+
+uint32_t
+zdr_rgss3_assertion_type (ZDR *zdrs, rgss3_assertion_type *objp)
+{
+	 if (!zdr_enum (zdrs, (enum_t *) objp))
+		 return FALSE;
+	return TRUE;
+}
+
+uint32_t
+zdr_rgss3_assertion_u (ZDR *zdrs, rgss3_assertion_u *objp)
+{
+	 if (!zdr_rgss3_assertion_type (zdrs, &objp->atype))
+		 return FALSE;
+	switch (objp->atype) {
+	case RGSS3_LABEL:
+		 if (!zdr_rgss3_label (zdrs, &objp->rgss3_assertion_u_u.rau_label))
+			 return FALSE;
+		break;
+	case RGSS3_PRIVS:
+		 if (!zdr_rgss3_privs (zdrs, &objp->rgss3_assertion_u_u.rau_privs))
+			 return FALSE;
+		break;
+	default:
+		 if (!zdr_bytes (zdrs, (char **)&objp->rgss3_assertion_u_u.rau_ext.rau_ext_val, &objp->rgss3_assertion_u_u.rau_ext.rau_ext_len, ~0))
+			 return FALSE;
+		break;
+	}
+	return TRUE;
+}
+
+uint32_t
+zdr_rgss3_create_args (ZDR *zdrs, rgss3_create_args *objp)
+{
+	 if (!zdr_pointer (zdrs, (char **)&objp->rca_mp_auth, sizeof (rgss3_gss_mp_auth), (zdrproc_t) zdr_rgss3_gss_mp_auth))
+		 return FALSE;
+	 if (!zdr_pointer (zdrs, (char **)&objp->rca_chan_bind_mic, sizeof (rgss3_chan_binding), (zdrproc_t) zdr_rgss3_chan_binding))
+		 return FALSE;
+	 if (!zdr_array (zdrs, (char **)&objp->rca_assertions.rca_assertions_val, &objp->rca_assertions.rca_assertions_len, ~0,
+		sizeof (rgss3_assertion_u), (zdrproc_t) zdr_rgss3_assertion_u))
+		 return FALSE;
+	return TRUE;
+}
+
+uint32_t
+zdr_rgss3_create_res (ZDR *zdrs, rgss3_create_res *objp)
+{
+	 if (!zdr_bytes (zdrs, (char **)&objp->rcr_handle.rcr_handle_val, &objp->rcr_handle.rcr_handle_len, ~0))
+		 return FALSE;
+	 if (!zdr_pointer (zdrs, (char **)&objp->rcr_mp_auth, sizeof (rgss3_gss_mp_auth), (zdrproc_t) zdr_rgss3_gss_mp_auth))
+		 return FALSE;
+	 if (!zdr_pointer (zdrs, (char **)&objp->rcr_chan_bind_mic, sizeof (rgss3_chan_binding), (zdrproc_t) zdr_rgss3_chan_binding))
+		 return FALSE;
+	 if (!zdr_array (zdrs, (char **)&objp->rcr_assertions.rcr_assertions_val, &objp->rcr_assertions.rcr_assertions_len, ~0,
+		sizeof (rgss3_assertion_u), (zdrproc_t) zdr_rgss3_assertion_u))
+		 return FALSE;
+	return TRUE;
+}
+
+uint32_t
+zdr_rgss3_list_item (ZDR *zdrs, rgss3_list_item *objp)
+{
+	 if (!zdr_enum (zdrs, (enum_t *) objp))
+		 return FALSE;
+	return TRUE;
+}
+
+uint32_t
+zdr_rgss3_list_args (ZDR *zdrs, rgss3_list_args *objp)
+{
+	 if (!zdr_array (zdrs, (char **)&objp->rla_list_what.rla_list_what_val, &objp->rla_list_what.rla_list_what_len, ~0,
+		sizeof (rgss3_list_item), (zdrproc_t) zdr_rgss3_list_item))
+		 return FALSE;
+	return TRUE;
+}
+
+uint32_t
+zdr_rgss3_list_item_u (ZDR *zdrs, rgss3_list_item_u *objp)
+{
+	 if (!zdr_rgss3_list_item (zdrs, &objp->itype))
+		 return FALSE;
+	switch (objp->itype) {
+	case RGSS3_LIST_LABEL:
+		 if (!zdr_array (zdrs, (char **)&objp->rgss3_list_item_u_u.rli_labels.rli_labels_val, &objp->rgss3_list_item_u_u.rli_labels.rli_labels_len, ~0,
+		sizeof (rgss3_label), (zdrproc_t) zdr_rgss3_label))
+			 return FALSE;
+		break;
+	case RGSS3_LIST_PRIVS:
+		 if (!zdr_array (zdrs, (char **)&objp->rgss3_list_item_u_u.rli_privs.rli_privs_val, &objp->rgss3_list_item_u_u.rli_privs.rli_privs_len, ~0,
+		sizeof (rgss3_privs), (zdrproc_t) zdr_rgss3_privs))
+			 return FALSE;
+		break;
+	default:
+		 if (!zdr_bytes (zdrs, (char **)&objp->rgss3_list_item_u_u.rli_ext.rli_ext_val, &objp->rgss3_list_item_u_u.rli_ext.rli_ext_len, ~0))
+			 return FALSE;
+		break;
+	}
+	return TRUE;
+}
+
+uint32_t
+zdr_rgss3_list_res (ZDR *zdrs, rgss3_list_res *objp)
+{
+	 if (!zdr_array (zdrs, (char **)&objp->rgss3_list_res_val, &objp->rgss3_list_res_len, ~0,
+		sizeof (rgss3_list_item_u), (zdrproc_t) zdr_rgss3_list_item_u))
 		 return FALSE;
 	return TRUE;
 }

@@ -360,6 +360,9 @@ EXTERN void rpc_set_auxiliary_gids(struct rpc_context *rpc, uint32_t len, uint32
  */
 EXTERN int rpc_set_username(struct rpc_context *rpc, const char *username);
 
+/* See nfs_set_gss3_label() */
+EXTERN int rpc_set_gss3_label(struct rpc_context *rpc, const char *label);
+
 
 /*
  * sync rpc_set_timeout()

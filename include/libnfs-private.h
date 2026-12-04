@@ -688,6 +688,16 @@ struct rpc_context {
 
         void *auth_data; /* for krb5 */
         struct gss_ctx_id_struct *gss_context;
+
+        /*
+         * RPCSEC_GSSv3 (RFC 7861). With a label to assert the context is
+         * set up with version 3 credentials, and once it is up a child
+         * handle bound to the label replaces the context handle.
+         */
+        uint32_t gss_version;   /* RPCSEC_GSS_VERS_1 or _VERS_3 */
+        uint32_t gss_proc;      /* control procedure of the next PDU, or 0 */
+        char *gss3_label;
+        uint32_t gss3_label_len;
 #endif /* HAVE_LIBKRB5 */
 
         /* Is a server context ? */
@@ -915,6 +925,7 @@ rpc_cb cb;
 
 #ifdef HAVE_LIBKRB5
         uint32_t gss_seqno;
+        uint32_t gss_version;
         char creds[64];
         int start_of_payload;
         gss_buffer_desc output_buffer;

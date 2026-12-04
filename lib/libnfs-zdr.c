@@ -898,6 +898,15 @@ int libnfs_authgss_init(struct rpc_context *rpc)
         free(rpc->context);
         rpc->context = NULL;
 
+        /*
+         * RFC 7861 2.2: a handle from a version 1 context must not be
+         * used with version 3, so a context that will have to make a
+         * child handle is set up with version 3 from the start.
+         */
+        rpc->gss_version = rpc->gss3_label ? RPCSEC_GSS_VERS_3 :
+                                             RPCSEC_GSS_VERS_1;
+        rpc->gss_proc = RPCSEC_GSS_DATA;
+
         free(rpc->auth->ah_cred.oa_base);
         rpc->auth->ah_cred.oa_base = NULL;
 
@@ -911,12 +920,12 @@ int libnfs_authgss_gen_creds(struct rpc_context *rpc, ZDR *zdr, int level)
         struct rpc_gss_cred_t gss;
         struct rpc_gss_cred_vers_1_t *gss_v1;
 
-        gss.vers = 1;
+        gss.vers = rpc->gss_version ? rpc->gss_version : RPCSEC_GSS_VERS_1;
         gss_v1 = &gss.rpc_gss_cred_t_u.rpc_gss_cred_vers_1_t;
         if (rpc->gss_seqno == 0) {
                 gss_v1->gss_proc = RPCSEC_GSS_INIT;
         } else {
-                gss_v1->gss_proc = RPCSEC_GSS_DATA;
+                gss_v1->gss_proc = rpc->gss_proc;
         }
         gss_v1->seq_num = rpc->gss_seqno;
         gss_v1->service = level;

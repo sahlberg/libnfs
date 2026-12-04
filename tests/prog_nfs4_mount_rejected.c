@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
  * When the server rejects the first NFSv4 call at the RPC level, the error of
- * the failed mount must say why. Runs against a forked server on TCP loopback.
+ * the failed mount must say why. A mount with an RPCSEC_GSSv3 label but without
+ * krb5 must fail too, even if the server accepts the call, not carry on without
+ * the label. Runs against a forked server on TCP loopback.
  */
 #ifdef HAVE_CONFIG_H
 #include "config.h"
@@ -32,6 +34,7 @@ struct scenario {
         int reply_stat;      /* MSG_ACCEPTED or MSG_DENIED */
         int accept_stat;     /* why an accepted call fails all the same */
         const char *reason;  /* what the mount error has to say */
+        const char *label;   /* RPCSEC_GSSv3 label to ask for, or NULL */
 };
 
 static int transfer(int fd, void *buf, size_t size, int writing)
@@ -87,9 +90,15 @@ static void serve(int listener, const struct scenario *sc)
                 reply.body.rbody.reply.rreply.stat = AUTH_ERROR;
                 reply.body.rbody.reply.rreply.reject_data.stat = AUTH_TOOWEAK;
         } else {
-                reply.body.rbody.reply.areply.stat = sc->accept_stat;
-                reply.body.rbody.reply.areply.reply_data.mismatch_info.low = 3;
-                reply.body.rbody.reply.areply.reply_data.mismatch_info.high = 3;
+                struct accepted_reply *ar = &reply.body.rbody.reply.areply;
+
+                ar->stat = sc->accept_stat;
+                if (sc->accept_stat == SUCCESS) {
+                        ar->reply_data.results.proc = (zdrproc_t)zdr_void;
+                } else {
+                        ar->reply_data.mismatch_info.low = 3;
+                        ar->reply_data.mismatch_info.high = 3;
+                }
         }
         zdrmem_create(&out, wire + 4, sizeof(wire) - 4, ZDR_ENCODE);
         CHECK(zdr_replymsg(rpc, &out, &reply), "encode RPC reply");
@@ -151,6 +160,10 @@ static void run(const struct scenario *sc, int version)
 
         CHECK(nfs != NULL, "create NFS context");
         CHECK(nfs_set_version(nfs, version) == 0, "%s", nfs_get_error(nfs));
+        if (sc->label) {
+                CHECK(nfs_set_gss3_label(nfs, sc->label) == 0, "%s",
+                      nfs_get_error(nfs));
+        }
         server = start_server(&port, sc);
         nfs_set_nfsport(nfs, port);
 
@@ -173,11 +186,15 @@ int main(void)
 {
         static const struct scenario scenarios[] = {
                 {"program unavailable", MSG_ACCEPTED, PROG_UNAVAIL,
-                 "Server responded: Program not available"},
+                 "Server responded: Program not available", NULL},
                 {"version mismatch", MSG_ACCEPTED, PROG_MISMATCH,
-                 "Server responded: Program version mismatch"},
+                 "Server responded: Program version mismatch", NULL},
                 {"call denied", MSG_DENIED, 0,
-                 "RPC Packet not accepted by the server"},
+                 "RPC call rejected by the server: AUTH_TOOWEAK", NULL},
+#ifdef HAVE_LIBKRB5
+                {"label without krb5", MSG_ACCEPTED, SUCCESS,
+                 "label needs sec=krb5i or sec=krb5p", "a_u:a_r:a_t:s0"},
+#endif
         };
         size_t i;
 

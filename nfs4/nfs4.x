@@ -2811,7 +2811,10 @@ enum rpc_gss_proc_t {
         RPCSEC_GSS_DATA = 0,
         RPCSEC_GSS_INIT = 1,
         RPCSEC_GSS_CONTINUE_INIT = 2,
-        RPCSEC_GSS_DESTROY = 3
+        RPCSEC_GSS_DESTROY = 3,
+        RPCSEC_GSS_BIND_CHANNEL = 4,    /* RFC 5403, not used by v3 */
+        RPCSEC_GSS_CREATE = 5,          /* RFC 7861 */
+        RPCSEC_GSS_LIST = 6             /* RFC 7861 */
 };
 
 struct rpc_gss_cred_vers_1_t {
@@ -2822,9 +2825,11 @@ struct rpc_gss_cred_vers_1_t {
 };
 
 const RPCSEC_GSS_VERS_1 = 1;
+const RPCSEC_GSS_VERS_3 = 3;    /* RFC 7861 */
 
 union rpc_gss_cred_t switch (unsigned int vers) { /* version of RPCSEC_GSS */
     case RPCSEC_GSS_VERS_1:
+    case RPCSEC_GSS_VERS_3:
         rpc_gss_cred_vers_1_t rpc_gss_cred_vers_1_t;
 };
 
@@ -2844,3 +2849,76 @@ struct rpc_gss_integ_data {
     opaque databody_integ<>;
     opaque checksum<>;
 };
+
+/*
+ * RPCSEC_GSSv3, RFC 7861. The enum values are prefixed, as RFC 7861's
+ * LABEL and PRIVS would be too generic in an installed header.
+ */
+struct rgss3_gss_mp_auth {
+        opaque          rgmp_handle<>;          /* inner handle */
+        opaque          rgmp_rpcheader_mic<>;
+};
+
+typedef opaque rgss3_chan_binding<>;
+
+struct rgss3_lfs {
+        unsigned int    rlf_lfs_id;
+        unsigned int    rlf_pi_id;
+};
+
+struct rgss3_label {
+        rgss3_lfs       rl_lfs;
+        opaque          rl_label<>;
+};
+
+struct rgss3_privs {
+        utf8str_cs      rp_name<>;      /* human readable */
+        opaque          rp_privilege<>;
+};
+
+enum rgss3_assertion_type {
+        RGSS3_LABEL = 0,
+        RGSS3_PRIVS = 1
+};
+
+union rgss3_assertion_u switch (rgss3_assertion_type atype) {
+        case RGSS3_LABEL:
+                rgss3_label     rau_label;
+        case RGSS3_PRIVS:
+                rgss3_privs     rau_privs;
+        default:
+                opaque          rau_ext<>;
+};
+
+struct rgss3_create_args {
+        rgss3_gss_mp_auth       *rca_mp_auth;
+        rgss3_chan_binding      *rca_chan_bind_mic;
+        rgss3_assertion_u       rca_assertions<>;
+};
+
+struct rgss3_create_res {
+        opaque                  rcr_handle<>;
+        rgss3_gss_mp_auth       *rcr_mp_auth;
+        rgss3_chan_binding      *rcr_chan_bind_mic;
+        rgss3_assertion_u       rcr_assertions<>;
+};
+
+enum rgss3_list_item {
+        RGSS3_LIST_LABEL = 0,
+        RGSS3_LIST_PRIVS = 1
+};
+
+struct rgss3_list_args {
+        rgss3_list_item rla_list_what<>;
+};
+
+union rgss3_list_item_u switch (rgss3_list_item itype) {
+        case RGSS3_LIST_LABEL:
+                rgss3_label     rli_labels<>;
+        case RGSS3_LIST_PRIVS:
+                rgss3_privs     rli_privs<>;
+        default:
+                opaque          rli_ext<>;
+};
+
+typedef rgss3_list_item_u rgss3_list_res<>;

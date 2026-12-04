@@ -2781,6 +2781,9 @@ enum rpc_gss_proc_t {
 	RPCSEC_GSS_INIT = 1,
 	RPCSEC_GSS_CONTINUE_INIT = 2,
 	RPCSEC_GSS_DESTROY = 3,
+	RPCSEC_GSS_BIND_CHANNEL = 4,
+	RPCSEC_GSS_CREATE = 5,
+	RPCSEC_GSS_LIST = 6,
 };
 typedef enum rpc_gss_proc_t rpc_gss_proc_t;
 
@@ -2796,6 +2799,7 @@ struct rpc_gss_cred_vers_1_t {
 typedef struct rpc_gss_cred_vers_1_t rpc_gss_cred_vers_1_t;
 
 #define RPCSEC_GSS_VERS_1 1
+#define RPCSEC_GSS_VERS_3 3
 struct rpc_gss_cred_t {
 	uint32_t vers;
 	union {
@@ -2838,6 +2842,131 @@ struct rpc_gss_integ_data {
 	} checksum;
 };
 typedef struct rpc_gss_integ_data rpc_gss_integ_data;
+
+struct rgss3_gss_mp_auth {
+	struct {
+		uint32_t rgmp_handle_len;
+		char *rgmp_handle_val;
+	} rgmp_handle;
+	struct {
+		uint32_t rgmp_rpcheader_mic_len;
+		char *rgmp_rpcheader_mic_val;
+	} rgmp_rpcheader_mic;
+};
+typedef struct rgss3_gss_mp_auth rgss3_gss_mp_auth;
+
+typedef struct {
+	uint32_t rgss3_chan_binding_len;
+	char *rgss3_chan_binding_val;
+} rgss3_chan_binding;
+
+struct rgss3_lfs {
+	uint32_t rlf_lfs_id;
+	uint32_t rlf_pi_id;
+};
+typedef struct rgss3_lfs rgss3_lfs;
+
+struct rgss3_label {
+	rgss3_lfs rl_lfs;
+	struct {
+		uint32_t rl_label_len;
+		char *rl_label_val;
+	} rl_label;
+};
+typedef struct rgss3_label rgss3_label;
+
+struct rgss3_privs {
+	struct {
+		uint32_t rp_name_len;
+		utf8str_cs *rp_name_val;
+	} rp_name;
+	struct {
+		uint32_t rp_privilege_len;
+		char *rp_privilege_val;
+	} rp_privilege;
+};
+typedef struct rgss3_privs rgss3_privs;
+
+enum rgss3_assertion_type {
+	RGSS3_LABEL = 0,
+	RGSS3_PRIVS = 1,
+};
+typedef enum rgss3_assertion_type rgss3_assertion_type;
+
+struct rgss3_assertion_u {
+	rgss3_assertion_type atype;
+	union {
+		rgss3_label rau_label;
+		rgss3_privs rau_privs;
+		struct {
+			uint32_t rau_ext_len;
+			char *rau_ext_val;
+		} rau_ext;
+	} rgss3_assertion_u_u;
+};
+typedef struct rgss3_assertion_u rgss3_assertion_u;
+
+struct rgss3_create_args {
+	rgss3_gss_mp_auth *rca_mp_auth;
+	rgss3_chan_binding *rca_chan_bind_mic;
+	struct {
+		uint32_t rca_assertions_len;
+		rgss3_assertion_u *rca_assertions_val;
+	} rca_assertions;
+};
+typedef struct rgss3_create_args rgss3_create_args;
+
+struct rgss3_create_res {
+	struct {
+		uint32_t rcr_handle_len;
+		char *rcr_handle_val;
+	} rcr_handle;
+	rgss3_gss_mp_auth *rcr_mp_auth;
+	rgss3_chan_binding *rcr_chan_bind_mic;
+	struct {
+		uint32_t rcr_assertions_len;
+		rgss3_assertion_u *rcr_assertions_val;
+	} rcr_assertions;
+};
+typedef struct rgss3_create_res rgss3_create_res;
+
+enum rgss3_list_item {
+	RGSS3_LIST_LABEL = 0,
+	RGSS3_LIST_PRIVS = 1,
+};
+typedef enum rgss3_list_item rgss3_list_item;
+
+struct rgss3_list_args {
+	struct {
+		uint32_t rla_list_what_len;
+		rgss3_list_item *rla_list_what_val;
+	} rla_list_what;
+};
+typedef struct rgss3_list_args rgss3_list_args;
+
+struct rgss3_list_item_u {
+	rgss3_list_item itype;
+	union {
+		struct {
+			uint32_t rli_labels_len;
+			rgss3_label *rli_labels_val;
+		} rli_labels;
+		struct {
+			uint32_t rli_privs_len;
+			rgss3_privs *rli_privs_val;
+		} rli_privs;
+		struct {
+			uint32_t rli_ext_len;
+			char *rli_ext_val;
+		} rli_ext;
+	} rgss3_list_item_u_u;
+};
+typedef struct rgss3_list_item_u rgss3_list_item_u;
+
+typedef struct {
+	uint32_t rgss3_list_res_len;
+	rgss3_list_item_u *rgss3_list_res_val;
+} rgss3_list_res;
 
 /* the zdr functions */
 
@@ -3211,6 +3340,19 @@ extern uint32_t zdr_rpc_gss_cred_t (ZDR *, rpc_gss_cred_t *);
 extern uint32_t zdr_rpc_gss_init_arg (ZDR *, rpc_gss_init_arg *);
 extern uint32_t zdr_rpc_gss_init_res (ZDR *, rpc_gss_init_res *);
 extern uint32_t zdr_rpc_gss_integ_data (ZDR *, rpc_gss_integ_data *);
+extern uint32_t zdr_rgss3_gss_mp_auth (ZDR *, rgss3_gss_mp_auth *);
+extern uint32_t zdr_rgss3_chan_binding (ZDR *, rgss3_chan_binding *);
+extern uint32_t zdr_rgss3_lfs (ZDR *, rgss3_lfs *);
+extern uint32_t zdr_rgss3_label (ZDR *, rgss3_label *);
+extern uint32_t zdr_rgss3_privs (ZDR *, rgss3_privs *);
+extern uint32_t zdr_rgss3_assertion_type (ZDR *, rgss3_assertion_type *);
+extern uint32_t zdr_rgss3_assertion_u (ZDR *, rgss3_assertion_u *);
+extern uint32_t zdr_rgss3_create_args (ZDR *, rgss3_create_args *);
+extern uint32_t zdr_rgss3_create_res (ZDR *, rgss3_create_res *);
+extern uint32_t zdr_rgss3_list_item (ZDR *, rgss3_list_item *);
+extern uint32_t zdr_rgss3_list_args (ZDR *, rgss3_list_args *);
+extern uint32_t zdr_rgss3_list_item_u (ZDR *, rgss3_list_item_u *);
+extern uint32_t zdr_rgss3_list_res (ZDR *, rgss3_list_res *);
 
 #include <nfsc/libnfs.h>
 

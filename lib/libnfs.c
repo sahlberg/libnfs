@@ -206,6 +206,16 @@ nfs_set_security(struct nfs_context *nfs, enum rpc_sec sec)
 #endif
 }
 
+int
+nfs_set_gss3_label(struct nfs_context *nfs, const char *label)
+{
+        if (rpc_set_gss3_label(nfs->rpc, label) < 0) {
+                nfs_set_error(nfs, "%s", rpc_get_error(nfs->rpc));
+                return -1;
+        }
+        return 0;
+}
+
 #ifdef HAVE_TLS
 void
 nfs_set_xprtsecurity(struct nfs_context *nfs, enum rpc_xprtsec xprtsec)
@@ -503,6 +513,10 @@ nfs_set_context_args(struct nfs_context *nfs, const char *arg, const char *val)
 			nfs_set_error(nfs, "Unknown/unsupported sec type : %s",
 				      val);
 			return -1;
+                }
+	} else if (nfs->rpc && !strcmp(arg, "gss3label")) {
+                if (nfs_set_gss3_label(nfs, val) < 0) {
+                        return -1;
                 }
 #endif
 	} else {
@@ -1051,6 +1065,115 @@ rpc_null_task_gss(struct rpc_context *rpc, int program, int version,
 	return pdu;
 }
 
+/*
+ * RPCSEC_GSS_CREATE (RFC 7861 2.7.1): ask for a child of the context
+ * handle bound to an assertion of the label rpc->gss3_label. It is made
+ * on the NULL procedure, like the other control procedures, and is
+ * protected with integrity or privacy.
+ */
+static struct rpc_pdu *
+rpc_gss3_create_task(struct rpc_context *rpc, int program, int version,
+                     rpc_cb cb, void *private_data)
+{
+        rgss3_create_args args;
+        rgss3_assertion_u assertion;
+	struct rpc_pdu *pdu;
+
+        memset(&assertion, 0, sizeof(assertion));
+        assertion.atype = RGSS3_LABEL;
+        /* lfs 0: the label is the LSM's own context string, as Linux uses */
+        assertion.rgss3_assertion_u_u.rau_label.rl_lfs.rlf_lfs_id = 0;
+        assertion.rgss3_assertion_u_u.rau_label.rl_lfs.rlf_pi_id = 0;
+        assertion.rgss3_assertion_u_u.rau_label.rl_label.rl_label_len =
+                rpc->gss3_label_len;
+        assertion.rgss3_assertion_u_u.rau_label.rl_label.rl_label_val =
+                rpc->gss3_label;
+
+        memset(&args, 0, sizeof(args));
+        args.rca_mp_auth = NULL;
+        args.rca_chan_bind_mic = NULL;
+        args.rca_assertions.rca_assertions_len = 1;
+        args.rca_assertions.rca_assertions_val = &assertion;
+
+        rpc->gss_proc = RPCSEC_GSS_CREATE;
+	pdu = rpc_allocate_pdu(rpc, program, version, 0, cb, private_data,
+                               (zdrproc_t)zdr_rgss3_create_res,
+                               sizeof(rgss3_create_res));
+        rpc->gss_proc = RPCSEC_GSS_DATA;
+	if (pdu == NULL) {
+		rpc_set_error(rpc, "Out of memory. Failed to allocate pdu "
+                              "for RPCSEC_GSS_CREATE");
+		return NULL;
+	}
+
+	if (zdr_rgss3_create_args(&pdu->zdr, &args) == 0) {
+		rpc_set_error(rpc, "ZDR error: Failed to encode "
+                              "rgss3_create_args");
+		rpc_free_pdu(rpc, pdu);
+		return NULL;
+	}
+
+	if (rpc_queue_pdu(rpc, pdu) != 0) {
+		rpc_set_error(rpc, "Out of memory. Failed to queue pdu "
+                              "for RPCSEC_GSS_CREATE");
+		return NULL;
+	}
+
+	return pdu;
+}
+
+static void
+rpc_connect_program_7_cb(struct rpc_context *rpc, int status,
+                         void *command_data, void *private_data)
+{
+	struct rpc_cb_data *data = private_data;
+        rgss3_create_res *res = command_data;
+        char *handle;
+
+	assert(rpc->magic == RPC_CONTEXT_MAGIC);
+
+	if (status != RPC_STATUS_SUCCESS) {
+		data->cb(rpc, status, command_data, data->private_data);
+		free_rpc_cb_data(data);
+		return;
+	}
+
+        /*
+         * The server lists the assertions it bound to the child. A child
+         * without our label would quietly have us act with no label.
+         */
+        if (res->rcr_handle.rcr_handle_len == 0 ||
+            res->rcr_assertions.rcr_assertions_len != 1 ||
+            res->rcr_assertions.rcr_assertions_val[0].atype != RGSS3_LABEL) {
+                rpc_set_error(rpc, "Server did not bind the RPCSEC_GSSv3 "
+                              "label assertion");
+		data->cb(rpc, RPC_STATUS_ERROR, rpc_get_error(rpc),
+                         data->private_data);
+		free_rpc_cb_data(data);
+		return;
+        }
+
+        handle = malloc(res->rcr_handle.rcr_handle_len);
+        if (handle == NULL) {
+                rpc_set_error(rpc, "Out of memory: Failed to allocate the "
+                              "RPCSEC_GSSv3 child handle");
+		data->cb(rpc, RPC_STATUS_ERROR, rpc_get_error(rpc),
+                         data->private_data);
+		free_rpc_cb_data(data);
+		return;
+        }
+        memcpy(handle, res->rcr_handle.rcr_handle_val,
+               res->rcr_handle.rcr_handle_len);
+
+        /* From now on every call is made on the child. */
+        free(rpc->context);
+        rpc->context = handle;
+        rpc->context_len = res->rcr_handle.rcr_handle_len;
+
+	data->cb(rpc, RPC_STATUS_SUCCESS, NULL, data->private_data);
+	free_rpc_cb_data(data);
+}
+
 static void
 rpc_connect_program_6_cb(struct rpc_context *rpc, int status,
                          void *command_data, void *private_data)
@@ -1064,6 +1187,26 @@ rpc_connect_program_6_cb(struct rpc_context *rpc, int status,
 		free_rpc_cb_data(data);
 		return;
 	}
+
+        if (rpc->gss3_label) {
+                /* RFC 7861 2.7: never with rpc_gss_svc_none */
+                if (rpc->sec != RPC_SEC_KRB5I && rpc->sec != RPC_SEC_KRB5P) {
+                        rpc_set_error(rpc, "An RPCSEC_GSSv3 label needs "
+                                      "sec=krb5i or sec=krb5p");
+                        data->cb(rpc, RPC_STATUS_ERROR, rpc_get_error(rpc),
+                                 data->private_data);
+                        free_rpc_cb_data(data);
+                        return;
+                }
+                if (rpc_gss3_create_task(rpc, data->program, data->version,
+                                         rpc_connect_program_7_cb,
+                                         data) == NULL) {
+                        data->cb(rpc, RPC_STATUS_ERROR, rpc_get_error(rpc),
+                                 data->private_data);
+                        free_rpc_cb_data(data);
+                }
+                return;
+        }
 
 	data->cb(rpc, status, NULL, data->private_data);
 	free_rpc_cb_data(data);
@@ -1186,6 +1329,15 @@ rpc_connect_program_5_cb(struct rpc_context *rpc, int status,
                         free_rpc_cb_data(data);
                         return;
                 }
+                return;
+        }
+        /* Don't carry on unlabelled */
+        if (data->program == NFS_PROGRAM && rpc->gss3_label) {
+                rpc_set_error(rpc, "An RPCSEC_GSSv3 label needs "
+                              "sec=krb5i or sec=krb5p");
+                data->cb(rpc, RPC_STATUS_ERROR, rpc_get_error(rpc),
+                         data->private_data);
+                free_rpc_cb_data(data);
                 return;
         }
 #endif

@@ -188,6 +188,21 @@ enum rpc_sec {
 EXTERN void nfs_set_security(struct nfs_context *nfs, enum rpc_sec sec);
 
 /*
+ * Assert an LSM subject label for every call on this context, with
+ * RPCSEC_GSSv3 (RFC 7861). For SELinux the label is a context such as
+ * "staff_u:staff_r:staff_t:s0". A server that enforces MAC ("Full Mode"
+ * Labeled NFS) then checks each access against that subject.
+ *
+ * Needs sec=krb5i or sec=krb5p, and a server that accepts label
+ * assertions; connecting fails if it does not bind the label. Call it
+ * before connecting or mounting. A NULL or empty label clears it.
+ * The URL argument gss3label=<label> does the same.
+ *
+ * Returns 0 on success, or -1 if libnfs was built without krb5.
+ */
+EXTERN int nfs_set_gss3_label(struct nfs_context *nfs, const char *label);
+
+/*
  * Set readonly parameter of the mount.
  */
 EXTERN void nfs_set_readonly(struct nfs_context *nfs, int readonly);

@@ -351,6 +351,31 @@ struct rpc_context *rpc_init_udp_context(void)
 	return rpc;
 }
 
+int rpc_set_gss3_label(struct rpc_context *rpc, const char *label)
+{
+#ifdef HAVE_LIBKRB5
+        free(rpc->gss3_label);
+        rpc->gss3_label = NULL;
+        rpc->gss3_label_len = 0;
+
+        if (label == NULL || *label == '\0') {
+                return 0;
+        }
+        rpc->gss3_label = strdup(label);
+	if (rpc->gss3_label == NULL) {
+		rpc_set_error(rpc,
+			      "Out of memory: Failed to allocate the label");
+		return -1;
+	}
+        rpc->gss3_label_len = strlen(label);
+        return 0;
+#else
+        rpc_set_error(rpc, "RPCSEC_GSSv3 labels need libnfs built with "
+                      "krb5 support");
+        return -1;
+#endif
+}
+
 int rpc_set_username(struct rpc_context *rpc, const char *username)
 {
 #ifdef HAVE_LIBKRB5
@@ -742,6 +767,7 @@ void rpc_destroy_context(struct rpc_context *rpc)
         }
         free(discard_const(rpc->username));
         free(rpc->context);
+        free(rpc->gss3_label);
 #endif /* HAVE_LIBKRB5 */
 	free(rpc->server);
 	free(rpc);
