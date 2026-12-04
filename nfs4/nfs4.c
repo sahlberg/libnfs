@@ -465,9 +465,9 @@ nfs4_session_get_slot(struct rpc_context *rpc, SEQUENCE4args *sargs,
 
 /*
  * Give a slot back. rollback is for a COMPOUND that was abandoned before it
- * could be queued for sending: the server never saw that sequence id, so
- * leaving it consumed would put a gap in the slot that the next request there
- * is rejected for.
+ * could be queued for sending, or that the server refused at SEQUENCE: the
+ * server never used that sequence id, so leaving it consumed would put a gap
+ * in the slot that the next request there is rejected for.
  */
 void
 nfs4_session_put_slot(struct rpc_context *rpc, uint32_t slotid, int rollback)
@@ -601,6 +601,24 @@ nfs4_pdu_take_slot(struct rpc_context *rpc, struct rpc_pdu *pdu)
         rpc->nfs4_renew_due = rpc_current_time() + NFS4_SESSION_RENEW_MSECS;
 
         return 0;
+}
+
+/*
+ * A server that answers SEQUENCE with an error leaves the slot's sequence id
+ * as it was (RFC 8881 2.10.6.1.2), so the slot here has to take it back or
+ * its later requests are NFS4ERR_SEQ_MISORDERED. Not for
+ * NFS4ERR_SEQ_FALSE_RETRY or a pdu that was sent twice: there the server may
+ * hold this sequence id from an earlier copy.
+ */
+void
+nfs4_pdu_sequence_refused(struct rpc_pdu *pdu, const COMPOUND4res *res)
+{
+        /* SEQUENCE leads, so a failure with no second result is its own. */
+        if (pdu->nfs4_slot_held && !pdu->is_retransmitted && res &&
+            res->status != NFS4_OK && res->status != NFS4ERR_SEQ_FALSE_RETRY &&
+            res->resarray.resarray_len < 2) {
+                pdu->nfs4_slot_sent = 0;
+        }
 }
 
 /*

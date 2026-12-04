@@ -1341,6 +1341,14 @@ static int rpc_process_reply(struct rpc_context *rpc, ZDR *zdr)
                 rpc->stats_cb(rpc, &pdu->pdu_stats, rpc->stats_private_data);
         }
 
+#ifdef HAVE_NFS4_2
+        /* A zero-copy READ gets here with status still unset. */
+        if (status != RPC_STATUS_ERROR) {
+                nfs4_pdu_sequence_refused(pdu, (const COMPOUND4res *)(void *)
+                                          pdu->zdr_decode_buf);
+        }
+#endif /* HAVE_NFS4_2 */
+
         if (status != 0xffffffff) {
 #ifdef HAVE_LIBKRB5
                 /*
