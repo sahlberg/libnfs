@@ -1223,6 +1223,17 @@ nfs4_set_lock_owner(struct nfs_context *nfs, lock_owner4 *owner,
         owner->owner.owner_val = (char *)&fh->open_owner;
 }
 
+/*
+ * A POSIX lock length of 0 (fcntl l_len, lockf count) means "to the end of
+ * the file". In NFSv4 that is a length of all ones; a length of 0 is
+ * NFS4ERR_INVAL (RFC 8881 18.10.3).
+ */
+static length4
+nfs4_lock_length(uint64_t length)
+{
+        return length ? length : (length4)~0ULL;
+}
+
 static int
 nfs4_op_lock(struct nfs_context *nfs, struct nfs4_cb_data *data,
              nfs_argop4 *op, struct nfsfh *fh, nfs_opnum4 cmd,
@@ -1236,7 +1247,7 @@ nfs4_op_lock(struct nfs_context *nfs, struct nfs4_cb_data *data,
         largs->locktype = locktype;
         largs->reclaim  = reclaim;
         largs->offset   = offset;
-        largs->length   = length;
+        largs->length   = nfs4_lock_length(length);
 
         if (fh->has_lock_owner) {
                 largs->locker.new_lock_owner = 0;
@@ -1275,7 +1286,7 @@ nfs4_op_locku(struct nfs_context *nfs, nfs_argop4 *op, struct nfsfh *fh,
         luargs = &op[0].nfs_argop4_u.oplocku;
         luargs->locktype = locktype;
         luargs->offset   = offset;
-        luargs->length   = length;
+        luargs->length   = nfs4_lock_length(length);
 
         luargs->seqid = fh->lock_seqid;
         luargs->lock_stateid.seqid = fh->lock_stateid.seqid;
@@ -1296,7 +1307,7 @@ nfs4_op_lockt(struct nfs_context *nfs, nfs_argop4 *op, struct nfsfh *fh,
         ltargs = &op[0].nfs_argop4_u.oplockt;
         ltargs->locktype = locktype;
         ltargs->offset   = offset;
-        ltargs->length   = length;
+        ltargs->length   = nfs4_lock_length(length);
 
         nfs4_set_lock_owner(nfs, &ltargs->owner, fh);
 
