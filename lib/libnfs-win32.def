@@ -20,6 +20,8 @@ nfs_creat_async
 nfs_destroy_context
 nfs_fchmod
 nfs_fchmod_async
+nfs_fset_sec_label
+nfs_fset_sec_label_async
 nfs_fchown
 nfs_fchown_async
 nfs_fcntl

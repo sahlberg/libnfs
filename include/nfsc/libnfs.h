@@ -1973,6 +1973,22 @@ EXTERN int nfs_fchmod_async(struct nfs_context *nfs, struct nfsfh *nfsfh,
  */
 EXTERN int nfs_fchmod(struct nfs_context *nfs, struct nfsfh *nfsfh, int mode);
 
+/*
+ * Set the NFSv4.2 sec_label attribute (RFC 7862, Section 12.2.2) of an
+ * open file: its security label, such as an SELinux context, with label
+ * format specifier 0, the LSM's own context string, as Linux uses. The
+ * server must export it with labels (the Linux export option
+ * security_label). NFSv4.2 only (version=4.2).
+ *
+ * The async version returns 0 if the command was queued, and the callback
+ * gets 0 or -errno. The sync version returns 0 or -errno.
+ */
+EXTERN int nfs_fset_sec_label_async(struct nfs_context *nfs,
+                                    struct nfsfh *nfsfh, const char *label,
+                                    nfs_cb cb, void *private_data);
+EXTERN int nfs_fset_sec_label(struct nfs_context *nfs, struct nfsfh *nfsfh,
+                              const char *label);
+
 
 
 /*

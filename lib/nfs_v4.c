@@ -7116,6 +7116,89 @@ nfs4_fchmod_async(struct nfs_context *nfs, struct nfsfh *fh, int mode,
         return 0;
 }
 
+#ifdef HAVE_NFS4_2
+#ifndef FATTR4_SEC_LABEL
+#define FATTR4_SEC_LABEL 80
+#endif
+
+/*
+ * SETATTR of sec_label (RFC 7862, Section 12.2.2):
+ *
+ *      struct labelformat_spec4 {
+ *              policy4 lfs_lfs;
+ *              policy4 lfs_pi;
+ *      };
+ *      struct sec_label4 {
+ *              labelformat_spec4 slai_lfs;
+ *              opaque slai_data<>;
+ *      };
+ *
+ * Label format specifier 0 and policy identifier 0: the label is the
+ * LSM's own context string, as Linux uses.
+ */
+int
+nfs4_fset_sec_label_async(struct nfs_context *nfs, struct nfsfh *fh,
+                          const char *label, nfs_cb cb, void *private_data)
+{
+        static uint32_t mask[3] = {0, 0, 1 << (FATTR4_SEC_LABEL - 64)};
+        COMPOUND4args args;
+        nfs_argop4 op[2 + 1];
+        SETATTR4args *saargs;
+        struct nfs4_cb_data *data;
+        uint32_t len, pad, u;
+        char *buf;
+        int i;
+
+        len = (uint32_t)strlen(label);
+        pad = (4 - (len & 3)) & 3;
+        data = calloc(1, sizeof(*data));
+        buf = calloc(1, 12 + len + pad);
+        if (data == NULL || buf == NULL) {
+                free(data);
+                free(buf);
+                nfs_set_error(nfs, "Out of memory.");
+                return -1;
+        }
+        data->nfs          = nfs;
+        data->cb           = cb;
+        data->private_data = private_data;
+        data->filler.blob3.val = buf;
+        data->filler.blob3.free = free;
+
+        u = 0;
+        memcpy(buf, &u, 4);             /* lfs_lfs */
+        memcpy(buf + 4, &u, 4);         /* lfs_pi */
+        u = htonl(len);
+        memcpy(buf + 8, &u, 4);
+        memcpy(buf + 12, label, len);
+
+        memset(op, 0, sizeof(op));
+        i = nfs4_start_compound(nfs, op);
+        i += nfs4_op_putfh(nfs, &op[i], fh);
+        op[i].argop = OP_SETATTR;
+        saargs = &op[i].nfs_argop4_u.opsetattr;
+        saargs->stateid.seqid = fh->stateid.seqid;
+        memcpy(saargs->stateid.other, fh->stateid.other, 12);
+        saargs->obj_attributes.attrmask.bitmap4_len = 3;
+        saargs->obj_attributes.attrmask.bitmap4_val = mask;
+        saargs->obj_attributes.attr_vals.attrlist4_len = 12 + len + pad;
+        saargs->obj_attributes.attr_vals.attrlist4_val = buf;
+        i++;
+
+        memset(&args, 0, sizeof(args));
+        args.argarray.argarray_len = i;
+        args.argarray.argarray_val = op;
+
+        if (rpc_nfs4_compound_task(nfs->rpc, nfs4_fsync_cb, &args,
+                                   data) == NULL) {
+                free_nfs4_cb_data(data);
+                return -1;
+        }
+
+        return 0;
+}
+#endif /* HAVE_NFS4_2 */
+
 #define CHOWN_BLOB_SIZE 64
 static int
 nfs4_create_chown_buffer(struct nfs_context *nfs, struct nfs4_cb_data *data,
