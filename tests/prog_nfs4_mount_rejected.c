@@ -193,7 +193,7 @@ int main(void)
                  "RPC call rejected by the server: AUTH_TOOWEAK", NULL},
 #ifdef HAVE_LIBKRB5
                 {"label without krb5", MSG_ACCEPTED, SUCCESS,
-                 "label needs sec=krb5i or sec=krb5p", "a_u:a_r:a_t:s0"},
+                 "assertions need sec=krb5i or sec=krb5p", "a_u:a_r:a_t:s0"},
 #endif
         };
         size_t i;

@@ -223,6 +223,31 @@ EXTERN int nfs_set_gss3_label(struct nfs_context *nfs, const char *label);
 EXTERN int nfs_set_gss3_host(struct nfs_context *nfs, const char *principal);
 
 /*
+ * Assert an RPCSEC_GSSv3 structured privilege (RFC 7861 2.7.1.4): @name
+ * identifies it, and @data/@len is its data, which the RPC application
+ * that defines the privilege specifies, e.g. NFSv4.2's copy_from_auth
+ * (RFC 7862 4.9.1.1). Privileges are asserted in the order they are
+ * added. A server may leave out a privilege it supports but refuses;
+ * nfs_get_gss3_privileges_bound() tells how many it bound.
+ *
+ * Needs sec=krb5i or sec=krb5p. Call it before connecting or mounting. A
+ * NULL @name clears all privileges. The URL argument
+ * gss3priv=<name>[:<data>], which may be repeated, adds one with
+ * the string <data>.
+ *
+ * Returns 0 on success, or -1 on error or if libnfs was built without
+ * krb5.
+ */
+EXTERN int nfs_gss3_add_privilege(struct nfs_context *nfs, const char *name,
+                                  const void *data, size_t len);
+
+/*
+ * How many of the structured privileges asserted the server bound to the
+ * RPCSEC_GSSv3 child handle, once connected.
+ */
+EXTERN int nfs_get_gss3_privileges_bound(struct nfs_context *nfs);
+
+/*
  * Set readonly parameter of the mount.
  */
 EXTERN void nfs_set_readonly(struct nfs_context *nfs, int readonly);

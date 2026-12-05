@@ -319,6 +319,12 @@ struct tls_context {
  */
 #define RPC_GSS3_MAX_HDR (8 * 4 + 64)
 
+struct rpc_gss3_priv {
+        char *name;
+        char *data;
+        uint32_t len;
+};
+
 struct gss_ctx_id_struct;
 #ifdef HAVE_NFS4_2
 /*
@@ -717,6 +723,13 @@ struct rpc_context {
         uint32_t gss3_inner_handle_len;
         uint32_t gss3_mp_hdr[RPC_GSS3_MAX_HDR / 4];
         uint32_t gss3_mp_hdr_len;
+        /*
+         * Structured privileges (RFC 7861 2.7.1.4) to assert, and how
+         * many of them the server bound to the child.
+         */
+        struct rpc_gss3_priv *gss3_privs;
+        int gss3_nprivs;
+        int gss3_nprivs_bound;
 #endif /* HAVE_LIBKRB5 */
 
         /* Is a server context ? */

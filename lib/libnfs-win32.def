@@ -104,6 +104,8 @@ nfs_set_readonly
 nfs_set_security
 nfs_set_gss3_label
 nfs_set_gss3_host
+nfs_gss3_add_privilege
+nfs_get_gss3_privileges_bound
 nfs_set_tcp_syncnt
 nfs_set_transport
 nfs_set_timeout
@@ -111,6 +113,8 @@ nfs_set_uid
 rpc_set_username
 rpc_set_gss3_label
 rpc_set_gss3_host
+rpc_gss3_add_privilege
+rpc_get_gss3_privileges_bound
 nfs_set_version
 nfs_set_writemax
 nfs_stat

@@ -253,6 +253,10 @@ Arguments supported by libnfs are :
                      every call, with RPCSEC_GSSv3 (RFC 7861). Needs sec=krb5i
                      or sec=krb5p and a server that accepts the label. The
                      mount fails otherwise.
+ gss3priv=<name>[:<data>]
+                   : Assert this RPCSEC_GSSv3 structured privilege. Can be
+                     given more than once. Needs sec=krb5i or sec=krb5p. The
+                     server may refuse a privilege without failing the mount.
  gss3host=<principal>
                    : Also authenticate the client host as this principal, for
                      a server that only accepts labels from hosts it trusts.

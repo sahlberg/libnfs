@@ -366,6 +366,11 @@ EXTERN int rpc_set_gss3_label(struct rpc_context *rpc, const char *label);
 /* See nfs_set_gss3_host() */
 EXTERN int rpc_set_gss3_host(struct rpc_context *rpc, const char *principal);
 
+/* See nfs_gss3_add_privilege() and nfs_get_gss3_privileges_bound() */
+EXTERN int rpc_gss3_add_privilege(struct rpc_context *rpc, const char *name,
+                                  const void *data, size_t len);
+EXTERN int rpc_get_gss3_privileges_bound(struct rpc_context *rpc);
+
 
 /*
  * sync rpc_set_timeout()

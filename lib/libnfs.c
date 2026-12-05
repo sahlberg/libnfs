@@ -217,6 +217,23 @@ nfs_set_gss3_label(struct nfs_context *nfs, const char *label)
 }
 
 int
+nfs_gss3_add_privilege(struct nfs_context *nfs, const char *name,
+                       const void *data, size_t len)
+{
+        if (rpc_gss3_add_privilege(nfs->rpc, name, data, len) < 0) {
+                nfs_set_error(nfs, "%s", rpc_get_error(nfs->rpc));
+                return -1;
+        }
+        return 0;
+}
+
+int
+nfs_get_gss3_privileges_bound(struct nfs_context *nfs)
+{
+        return rpc_get_gss3_privileges_bound(nfs->rpc);
+}
+
+int
 nfs_set_gss3_host(struct nfs_context *nfs, const char *principal)
 {
         if (rpc_set_gss3_host(nfs->rpc, principal) < 0) {
@@ -530,6 +547,26 @@ nfs_set_context_args(struct nfs_context *nfs, const char *arg, const char *val)
                 }
 	} else if (nfs->rpc && !strcmp(arg, "gss3host")) {
                 if (nfs_set_gss3_host(nfs, val) < 0) {
+                        return -1;
+                }
+	} else if (nfs->rpc && !strcmp(arg, "gss3priv")) {
+                char *name = strdup(val);
+                char *data;
+                size_t len = 0;
+                int ret;
+
+                if (name == NULL) {
+                        nfs_set_error(nfs, "Out of memory");
+                        return -1;
+                }
+                data = strchr(name, ':');
+                if (data != NULL) {
+                        *data++ = '\0';
+                        len = strlen(data);
+                }
+                ret = nfs_gss3_add_privilege(nfs, name, data, len);
+                free(name);
+                if (ret < 0) {
                         return -1;
                 }
 #endif
@@ -1095,32 +1132,61 @@ rpc_gss3_create_task(struct rpc_context *rpc, int program, int version,
                      rpc_cb cb, void *private_data)
 {
         rgss3_create_args args;
-        rgss3_assertion_u assertion;
+        rgss3_assertion_u *assertions, *assertion;
+        utf8str_cs *names;
         rgss3_gss_mp_auth mp_auth;
         uint32_t hdr[RPC_GSS3_MAX_HDR / 4];
         gss_buffer_desc hdr_buf;
         gss_buffer_desc mic = GSS_C_EMPTY_BUFFER;
         uint32_t maj, min;
-        int ret;
+        int ret, i;
 	struct rpc_pdu *pdu;
 
-        memset(&assertion, 0, sizeof(assertion));
-        assertion.atype = RGSS3_LABEL;
-        /* lfs 0: the label is the LSM's own context string, as Linux uses */
-        assertion.rgss3_assertion_u_u.rau_label.rl_lfs.rlf_lfs_id = 0;
-        assertion.rgss3_assertion_u_u.rau_label.rl_lfs.rlf_pi_id = 0;
-        assertion.rgss3_assertion_u_u.rau_label.rl_label.rl_label_len =
-                rpc->gss3_label_len;
-        assertion.rgss3_assertion_u_u.rau_label.rl_label.rl_label_val =
-                rpc->gss3_label;
+        /* The label, if any, then the privileges, in the order added */
+        assertions = calloc(rpc->gss3_nprivs + 1, sizeof(*assertions));
+        names = calloc(rpc->gss3_nprivs + 1, sizeof(*names));
+        if (assertions == NULL || names == NULL) {
+                free(assertions);
+                free(names);
+                rpc_set_error(rpc, "Out of memory. Failed to allocate "
+                              "RPCSEC_GSS_CREATE assertions");
+                return NULL;
+        }
+        assertion = assertions;
+        if (rpc->gss3_label) {
+                assertion->atype = RGSS3_LABEL;
+                /* lfs 0: the LSM's own context string, as Linux uses */
+                assertion->rgss3_assertion_u_u.rau_label.rl_lfs.rlf_lfs_id = 0;
+                assertion->rgss3_assertion_u_u.rau_label.rl_lfs.rlf_pi_id = 0;
+                assertion->rgss3_assertion_u_u.rau_label.rl_label.rl_label_len =
+                        rpc->gss3_label_len;
+                assertion->rgss3_assertion_u_u.rau_label.rl_label.rl_label_val =
+                        rpc->gss3_label;
+                assertion++;
+        }
+        for (i = 0; i < rpc->gss3_nprivs; i++) {
+                rgss3_privs *privs = &assertion->rgss3_assertion_u_u.rau_privs;
+
+                /*
+                 * rp_name is a list in RFC 7861's XDR; RFC 7862 uses it as
+                 * the privilege's one name.
+                 */
+                names[i].utf8string_len = (uint32_t)strlen(rpc->gss3_privs[i].name);
+                names[i].utf8string_val = rpc->gss3_privs[i].name;
+                assertion->atype = RGSS3_PRIVS;
+                privs->rp_name.rp_name_len = 1;
+                privs->rp_name.rp_name_val = &names[i];
+                privs->rp_privilege.rp_privilege_len = rpc->gss3_privs[i].len;
+                privs->rp_privilege.rp_privilege_val = rpc->gss3_privs[i].data;
+                assertion++;
+        }
 
         memset(&args, 0, sizeof(args));
         args.rca_mp_auth = NULL;
         args.rca_chan_bind_mic = NULL;
-        if (rpc->gss3_label) {
-                args.rca_assertions.rca_assertions_len = 1;
-                args.rca_assertions.rca_assertions_val = &assertion;
-        }
+        args.rca_assertions.rca_assertions_len =
+                (uint32_t)(assertion - assertions);
+        args.rca_assertions.rca_assertions_val = assertions;
 
         rpc->gss_proc = RPCSEC_GSS_CREATE;
 	pdu = rpc_allocate_pdu(rpc, program, version, 0, cb, private_data,
@@ -1130,6 +1196,8 @@ rpc_gss3_create_task(struct rpc_context *rpc, int program, int version,
 	if (pdu == NULL) {
 		rpc_set_error(rpc, "Out of memory. Failed to allocate pdu "
                               "for RPCSEC_GSS_CREATE");
+                free(assertions);
+                free(names);
 		return NULL;
 	}
 
@@ -1138,6 +1206,8 @@ rpc_gss3_create_task(struct rpc_context *rpc, int program, int version,
                         rpc_set_error(rpc, "RPC header too large for "
                                       "RPCSEC_GSSv3");
                         rpc_free_pdu(rpc, pdu);
+                        free(assertions);
+                        free(names);
                         return NULL;
                 }
                 maj = gss_get_mic(&min, rpc->gss3_inner_auth->context,
@@ -1145,6 +1215,8 @@ rpc_gss3_create_task(struct rpc_context *rpc, int program, int version,
                 if (maj != GSS_S_COMPLETE) {
                         krb5_set_gss_error(rpc, "gss_get_mic", maj, min);
                         rpc_free_pdu(rpc, pdu);
+                        free(assertions);
+                        free(names);
                         return NULL;
                 }
                 mp_auth.rgmp_handle.rgmp_handle_len =
@@ -1163,6 +1235,8 @@ rpc_gss3_create_task(struct rpc_context *rpc, int program, int version,
 
 	ret = zdr_rgss3_create_args(&pdu->zdr, &args);
         gss_release_buffer(&min, &mic);
+        free(assertions);
+        free(names);
 	if (ret == 0) {
 		rpc_set_error(rpc, "ZDR error: Failed to encode "
                               "rgss3_create_args");
@@ -1226,6 +1300,8 @@ rpc_connect_program_7_cb(struct rpc_context *rpc, int status,
 	struct rpc_cb_data *data = private_data;
         rgss3_create_res *res = command_data;
         char *handle;
+        int have_label = 0;
+        uint32_t i;
 
 	assert(rpc->magic == RPC_CONTEXT_MAGIC);
 
@@ -1237,13 +1313,24 @@ rpc_connect_program_7_cb(struct rpc_context *rpc, int status,
 
         /*
          * The server lists the assertions it bound to the child. A child
-         * without our label would quietly have us act with no label.
+         * without our label would quietly have us act with no label. A
+         * privilege it supports but refuses, it may leave out.
          */
+        rpc->gss3_nprivs_bound = 0;
+        for (i = 0; i < res->rcr_assertions.rcr_assertions_len; i++) {
+                switch (res->rcr_assertions.rcr_assertions_val[i].atype) {
+                case RGSS3_LABEL:
+                        have_label = 1;
+                        break;
+                case RGSS3_PRIVS:
+                        rpc->gss3_nprivs_bound++;
+                        break;
+                default:
+                        break;
+                }
+        }
         if (res->rcr_handle.rcr_handle_len == 0 ||
-            (rpc->gss3_label &&
-             (res->rcr_assertions.rcr_assertions_len != 1 ||
-              res->rcr_assertions.rcr_assertions_val[0].atype !=
-              RGSS3_LABEL))) {
+            (rpc->gss3_label && !have_label)) {
                 rpc_set_error(rpc, "Server did not bind the RPCSEC_GSSv3 "
                               "label assertion");
 		data->cb(rpc, RPC_STATUS_ERROR, rpc_get_error(rpc),
@@ -1334,10 +1421,10 @@ rpc_connect_program_6_cb(struct rpc_context *rpc, int status,
 		return;
 	}
 
-        if (rpc->gss3_label || rpc->gss3_host) {
+        if (rpc->gss3_label || rpc->gss3_host || rpc->gss3_nprivs) {
                 /* RFC 7861 2.7: never with rpc_gss_svc_none */
                 if (rpc->sec != RPC_SEC_KRB5I && rpc->sec != RPC_SEC_KRB5P) {
-                        rpc_set_error(rpc, "An RPCSEC_GSSv3 label needs "
+                        rpc_set_error(rpc, "RPCSEC_GSSv3 assertions need "
                                       "sec=krb5i or sec=krb5p");
                         data->cb(rpc, RPC_STATUS_ERROR, rpc_get_error(rpc),
                                  data->private_data);
@@ -1504,13 +1591,13 @@ rpc_connect_program_5_cb(struct rpc_context *rpc, int status,
                 }
                 return;
         }
-        /* Don't carry on without the label or the host */
+        /* Don't carry on without the assertions or the host */
         if (data->program == NFS_PROGRAM &&
-            (rpc->gss3_label || rpc->gss3_host)) {
+            (rpc->gss3_label || rpc->gss3_host || rpc->gss3_nprivs)) {
                 rpc_set_error(rpc, "%s", rpc->gss3_host ?
                               "RPCSEC_GSSv3 multi-principal authentication "
                               "needs sec=krb5p" :
-                              "An RPCSEC_GSSv3 label needs sec=krb5i or "
+                              "RPCSEC_GSSv3 assertions need sec=krb5i or "
                               "sec=krb5p");
                 data->cb(rpc, RPC_STATUS_ERROR, rpc_get_error(rpc),
                          data->private_data);

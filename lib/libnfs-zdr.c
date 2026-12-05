@@ -903,7 +903,8 @@ int libnfs_authgss_init(struct rpc_context *rpc)
          * used with version 3, so a context that will have to make a
          * child handle is set up with version 3 from the start.
          */
-        rpc->gss_version = rpc->gss3_label || rpc->gss3_host ?
+        rpc->gss_version =
+                rpc->gss3_label || rpc->gss3_host || rpc->gss3_nprivs ?
                 RPCSEC_GSS_VERS_3 : RPCSEC_GSS_VERS_1;
         rpc->gss_proc = RPCSEC_GSS_DATA;
 
