@@ -3456,15 +3456,28 @@ nfs4_open_cb(struct rpc_context *rpc, int status, void *command_data,
                 return;
         }
 
-        /* Parse Access and check that we have the access that we need */
+        if ((i = nfs4_find_op(nfs, data, res, OP_OPEN, "OPEN")) < 0) {
+                return;
+        }
+        oresok = &res->resarray.resarray_val[i].nfs_resop4_u.opopen.OPEN4res_u.resok4;
+
+        /*
+         * Parse Access and check that we have the access that we need,
+         * unless this OPEN created the file: like open(2), whoever creates
+         * a file may open it for writing even if its new mode does not
+         * allow writing. The directory changed only if it was created.
+         */
         if ((i = nfs4_find_op(nfs, data, res, OP_ACCESS, "ACCESS")) < 0) {
                 return;
         }
         aresok = &res->resarray.resarray_val[i].nfs_resop4_u.opaccess.ACCESS4res_u.resok4;
-        if (aresok->supported != aresok->access) {
+        if (aresok->supported != aresok->access &&
+            !((data->filler.flags & O_CREAT) &&
+              oresok->cinfo.before != oresok->cinfo.after)) {
                 nfs_set_error(nfs, "Insufficient ACCESS. Wanted %08x but "
-                              "got %08x.", (int)aresok->access, (int)aresok->supported);
-                data->cb(-EINVAL, nfs, nfs_get_error(nfs), data->private_data);
+                              "got %08x.", (int)aresok->supported,
+                              (int)aresok->access);
+                data->cb(-EACCES, nfs, nfs_get_error(nfs), data->private_data);
                 free_nfs4_cb_data(data);
                 return;
         }
@@ -3510,14 +3523,8 @@ nfs4_open_cb(struct rpc_context *rpc, int status, void *command_data,
                 fh->is_readonly = 1;
         }
 
-        /* Parse Open */
-        if ((i = nfs4_find_op(nfs, data, res, OP_OPEN, "OPEN")) < 0) {
-                return;
-        }
-        oresok = &res->resarray.resarray_val[i].nfs_resop4_u.opopen.OPEN4res_u.resok4;
         fh->stateid.seqid = oresok->stateid.seqid;
         memcpy(fh->stateid.other, oresok->stateid.other, 12);
-
 
         if (oresok->rflags & OPEN4_RESULT_CONFIRM) {
                 COMPOUND4args args;
@@ -3592,10 +3599,8 @@ nfs4_populate_open(struct nfs4_cb_data *data, nfs_argop4 *op)
                 access_mask |= ACCESS4_READ;
         }
         
-        /* Access */
-        i = nfs4_op_access(nfs, &op[0], access_mask);
-
         /* Open */
+        i = 0;
         op[i].argop = OP_OPEN;
         oargs = &op[i++].nfs_argop4_u.opopen;
         memset(oargs, 0, sizeof(*oargs));
@@ -3650,6 +3655,12 @@ nfs4_populate_open(struct nfs4_cb_data *data, nfs_argop4 *op)
 
         /* GetFH */
         i += nfs4_op_getfh(nfs, &op[i]);
+
+        /*
+         * Access, after OPEN so that it is the file's access that is
+         * checked and not that of the directory it is in.
+         */
+        i += nfs4_op_access(nfs, &op[i], access_mask);
 
         return i;
 }
