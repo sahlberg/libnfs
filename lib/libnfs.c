@@ -784,7 +784,21 @@ nfs_destroy_url(struct nfs_url *url)
 	free(url);
 }
 
-#define MAX_CLIENT_NAME 64
+#define MAX_CLIENT_NAME 128
+
+static uint32_t
+nfs4_next_client_seq(void)
+{
+#if defined(HAVE_MULTITHREADING) && defined(HAVE_STDATOMIC_H)
+        static atomic_uint seq;
+
+        return atomic_fetch_add_explicit(&seq, 1, memory_order_relaxed) + 1;
+#else
+        static uint32_t seq;
+
+        return ++seq;
+#endif
+}
 
 struct nfs_context *
 nfs_init_context(void)
@@ -878,14 +892,14 @@ nfs_init_context(void)
          * second and every context after the first evicts its predecessors,
          * which then fail with NFS4ERR_EXPIRED / NFS4ERR_STALE_CLIENTID.
          *
-         * Adding the context address and a millisecond timestamp makes the
-         * name unique without needing a lock or an atomic counter: two live
-         * contexts cannot share an address, and an address can only be reused
-         * once the previous context has been destroyed, at which point its
-         * state is no longer wanted.
+         * The context address and a millisecond timestamp are not enough
+         * either: a context created right after another was destroyed usually
+         * gets the same address in the same clock tick, while the server
+         * still holds the old client. Add a sequence number.
          */
-        snprintf(client_name, MAX_CLIENT_NAME, "Libnfs pid:%d %" PRIu64 " %p",
-                 getpid(), rpc_current_time(), (void *)nfs);
+        snprintf(client_name, MAX_CLIENT_NAME,
+                 "Libnfs pid:%d %" PRIu64 " %" PRIu32 " %p", getpid(),
+                 rpc_current_time(), nfs4_next_client_seq(), (void *)nfs);
         nfs4_set_client_name(nfs, client_name);
 
 #ifdef HAVE_MULTITHREADING
