@@ -38,14 +38,18 @@ struct client {
         char owner[128];
         uint32_t owner_len;
         verifier4 verifier;
-        int confirmed, reclaimed;
+        int confirmed, reclaimed, session;
 };
 
 static struct client clients[MAX_CLIENTS];
 static int nclients;
 
-/* EXCHANGE_IDs that matched a confirmed record, shared with the parent */
-static int *rejoined;
+/* Shared with the parent */
+struct counters {
+        int rejoined;   /* EXCHANGE_IDs that matched a confirmed record */
+        int destroyed;  /* clients released by DESTROY_CLIENTID */
+};
+static struct counters *counters;
 
 static int transfer(int fd, void *buf, size_t size, int writing)
 {
@@ -89,7 +93,7 @@ static void exchange_id(EXCHANGE_ID4args *a, EXCHANGE_ID4resok *ok)
                 memcpy(clients[i].verifier, co->co_verifier, sizeof(verifier4));
                 nclients++;
         } else if (clients[i].confirmed) {
-                (*rejoined)++;
+                counters->rejoined++;
                 ok->eir_flags = EXCHGID4_FLAG_CONFIRMED_R;
         }
         ok->eir_clientid = i + 1;
@@ -159,6 +163,7 @@ static int serve_one(struct rpc_context *rpc, int fd)
 
                         CHECK(c >= 0 && c < nclients);
                         clients[c].confirmed = 1;
+                        clients[c].session = 1;
                         memcpy(ok->csr_sessionid, &c, sizeof(c));
                         ok->csr_sequence = a->csa_sequence;
                         ok->csr_fore_chan_attrs = a->csa_fore_chan_attrs;
@@ -188,6 +193,30 @@ static int serve_one(struct rpc_context *rpc, int fd)
                         clients[session_client].reclaimed = 1;
                         res->nfs_resop4_u.opreclaimcomplete.rcr_status = status;
                         break;
+                case OP_DESTROY_SESSION: {
+                        int c;
+
+                        memcpy(&c, arg->nfs_argop4_u.opdestroysession.dsa_sessionid,
+                               sizeof(c));
+                        CHECK(c >= 0 && c < nclients);
+                        clients[c].session = 0;
+                        break;
+                }
+                case OP_DESTROY_CLIENTID: {
+                        int c = (int)arg->nfs_argop4_u.opdestroyclientid.dca_clientid - 1;
+
+                        /* With a SEQUENCE in front it would be CLIENTID_BUSY */
+                        CHECK(args.argarray.argarray_len == 1);
+                        CHECK(c >= 0 && c < nclients);
+                        if (clients[c].session) {
+                                status = NFS4ERR_CLIENTID_BUSY;
+                        } else {
+                                clients[c].owner_len = 0;
+                                counters->destroyed++;
+                        }
+                        res->nfs_resop4_u.opdestroyclientid.dcr_status = status;
+                        break;
+                }
                 case OP_PUTROOTFH:
                 case OP_PUTFH:
                         break;
@@ -308,7 +337,7 @@ static int test_back_to_back(int port)
 {
         int i, failed = 0;
 
-        *rejoined = 0;
+        counters->rejoined = 0;
         for (i = 0; i < 1000; i++) {
                 struct nfs_context *nfs = new_context(port);
 
@@ -321,8 +350,28 @@ static int test_back_to_back(int port)
                 nfs_destroy_context(nfs);
         }
         printf("back to back: %d of 1000 mounts failed, %d joined an "
-               "earlier context's client\n", failed, *rejoined);
-        return failed == 0 && *rejoined == 0;
+               "earlier context's client\n", failed, counters->rejoined);
+        return failed == 0 && counters->rejoined == 0;
+}
+
+/* Unmount releases the session and then the client. */
+static int test_umount(int port)
+{
+        int i, failed = 0;
+
+        counters->destroyed = 0;
+        for (i = 0; i < 100; i++) {
+                struct nfs_context *nfs = new_context(port);
+
+                if (nfs_mount(nfs, "127.0.0.1", "/export") != 0 ||
+                    nfs_umount(nfs) != 0) {
+                        failed++;
+                }
+                nfs_destroy_context(nfs);
+        }
+        printf("umount: %d of 100 failed, %d clients destroyed\n", failed,
+               counters->destroyed);
+        return failed == 0 && counters->destroyed == 100;
 }
 
 static pid_t server;
@@ -341,13 +390,14 @@ int main(void)
         pid_t pid;
 
         alarm(60);
-        rejoined = mmap(NULL, sizeof(*rejoined), PROT_READ | PROT_WRITE,
+        counters = mmap(NULL, sizeof(*counters), PROT_READ | PROT_WRITE,
                         MAP_SHARED | MAP_ANONYMOUS, -1, 0);
-        CHECK(rejoined != MAP_FAILED);
+        CHECK(counters != MAP_FAILED);
         server = start_server(&port);
         atexit(stop_server);
 
         ok = test_back_to_back(port);
+        ok = test_umount(port) && ok;
 
         pid = server;
         server = 0;

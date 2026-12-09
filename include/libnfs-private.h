@@ -1456,6 +1456,9 @@ struct rpc_pdu *rpc_nfs4_bind_conn_to_session_task(struct rpc_context *rpc,
                                                    void *private_data);
 struct rpc_pdu *rpc_nfs4_destroy_session_task(struct rpc_context *rpc,
                                               rpc_cb cb, void *private_data);
+struct rpc_pdu *rpc_nfs4_destroy_clientid_task(struct rpc_context *rpc,
+                                               uint64_t clientid, rpc_cb cb,
+                                               void *private_data);
 struct rpc_pdu *rpc_nfs4_renew_session_task(struct rpc_context *rpc,
                                             rpc_cb cb, void *private_data);
 int nfs42_fallocate_async(struct nfs_context *nfs, struct nfsfh *nfsfh,

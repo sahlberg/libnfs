@@ -914,6 +914,21 @@ rpc_nfs4_destroy_session_task(struct rpc_context *rpc, rpc_cb cb,
                                     "DESTROY_SESSION");
 }
 
+/* Sent without SEQUENCE, once the client has no session left */
+struct rpc_pdu *
+rpc_nfs4_destroy_clientid_task(struct rpc_context *rpc, uint64_t clientid,
+                               rpc_cb cb, void *private_data)
+{
+        nfs_argop4 op;
+
+        memset(&op, 0, sizeof(op));
+        op.argop = OP_DESTROY_CLIENTID;
+        op.nfs_argop4_u.opdestroyclientid.dca_clientid = clientid;
+
+        return nfs4_session_op_task(rpc, cb, &op, PDU_Q_PRIO_LOW, private_data,
+                                    "DESTROY_CLIENTID");
+}
+
 /*
  * A COMPOUND that is nothing but its own SEQUENCE. It does no work; sending
  * one renews the session's lease, which is what keeps an otherwise idle

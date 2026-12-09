@@ -2697,8 +2697,31 @@ nfs42_mount_start(struct rpc_context *rpc, int status, void *command_data _U_,
         }
 }
 
+static void
+nfs42_umount_2_cb(struct rpc_context *rpc, int status, void *command_data,
+                  void *private_data)
+{
+        struct nfs4_cb_data *data = private_data;
+        struct nfs_context *nfs = data->nfs;
+        COMPOUND4res *res = command_data;
+
+        assert(rpc->magic == RPC_CONTEXT_MAGIC);
+
+        /* NFS4ERR_CLIENTID_BUSY: files are still open, the lease reaps it */
+        if (status != RPC_STATUS_SUCCESS || res == NULL ||
+            res->status != NFS4_OK) {
+                RPC_LOG(rpc, 2, "DESTROY_CLIENTID failed, leaving the client "
+                        "to expire");
+        } else {
+                RPC_LOG(rpc, 2, "NFSv4 client destroyed");
+        }
+
+        data->cb(0, nfs, NULL, data->private_data);
+        free_nfs4_cb_data(data);
+}
+
 /*
- * Release the session on umount.
+ * Release the session, and then the client, on umount.
  *
  * DESTROY_SESSION carries no SEQUENCE and so needs no slot, which matters
  * here because it is the last thing sent and anything still outstanding is
@@ -2716,17 +2739,22 @@ nfs42_umount_cb(struct rpc_context *rpc, int status, void *command_data,
 
         assert(rpc->magic == RPC_CONTEXT_MAGIC);
 
+        nfs4_session_destroy(rpc);
         if (status != RPC_STATUS_SUCCESS || res == NULL ||
             res->status != NFS4_OK) {
                 RPC_LOG(rpc, 2, "DESTROY_SESSION failed, abandoning the "
                         "session anyway");
-        } else {
-                RPC_LOG(rpc, 2, "NFSv4 session destroyed");
+                data->cb(0, nfs, NULL, data->private_data);
+                free_nfs4_cb_data(data);
+                return;
         }
+        RPC_LOG(rpc, 2, "NFSv4 session destroyed");
 
-        nfs4_session_destroy(rpc);
-        data->cb(0, nfs, NULL, data->private_data);
-        free_nfs4_cb_data(data);
+        if (rpc_nfs4_destroy_clientid_task(rpc, nfs->nfsi->clientid,
+                                           nfs42_umount_2_cb, data) == NULL) {
+                data->cb(0, nfs, NULL, data->private_data);
+                free_nfs4_cb_data(data);
+        }
 }
 
 int
