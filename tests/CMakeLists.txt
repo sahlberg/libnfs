@@ -54,6 +54,7 @@ foreach(TARGET ${UNIT_TEST_PROGS})
   add_executable(${TARGET} ${TARGET}.c)
   target_link_libraries(${TARGET} nfs)
   add_test(NAME ${TARGET} COMMAND ${TARGET})
+  set_tests_properties(${TARGET} PROPERTIES SKIP_RETURN_CODE 77)
 endforeach()
 
 file(GLOB TESTS test_*.sh)
