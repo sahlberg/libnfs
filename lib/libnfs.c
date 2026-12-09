@@ -882,21 +882,7 @@ nfs_init_context(void)
         }
         nfs4_set_verifier(nfs, verifier);
 
-        /*
-         * The client name is the NFSv4 client identity. It must differ for
-         * every context: a second SETCLIENTID under an id the server already
-         * knows means "that client rebooted", and the server then purges the
-         * state -- including open stateids -- belonging to the earlier
-         * context. pid plus whole seconds is not enough, because an
-         * application that mounts several exports does so well within one
-         * second and every context after the first evicts its predecessors,
-         * which then fail with NFS4ERR_EXPIRED / NFS4ERR_STALE_CLIENTID.
-         *
-         * The context address and a millisecond timestamp are not enough
-         * either: a context created right after another was destroyed usually
-         * gets the same address in the same clock tick, while the server
-         * still holds the old client. Add a sequence number.
-         */
+        /* The NFSv4 client identity: no two contexts may share it */
         snprintf(client_name, MAX_CLIENT_NAME,
                  "Libnfs pid:%d %" PRIu64 " %" PRIu32 " %p", getpid(),
                  rpc_current_time(), nfs4_next_client_seq(), (void *)nfs);
