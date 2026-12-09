@@ -325,21 +325,34 @@ static int test_back_to_back(int port)
         return failed == 0 && *rejoined == 0;
 }
 
+static pid_t server;
+
+/* Do not leave the server behind when a CHECK fails */
+static void stop_server(void)
+{
+        if (server > 0) {
+                kill(server, SIGKILL);
+        }
+}
+
 int main(void)
 {
         int port, status, ok;
-        pid_t server;
+        pid_t pid;
 
         alarm(60);
         rejoined = mmap(NULL, sizeof(*rejoined), PROT_READ | PROT_WRITE,
                         MAP_SHARED | MAP_ANONYMOUS, -1, 0);
         CHECK(rejoined != MAP_FAILED);
         server = start_server(&port);
+        atexit(stop_server);
 
         ok = test_back_to_back(port);
 
-        kill(server, SIGKILL);
-        CHECK(waitpid(server, &status, 0) == server);
+        pid = server;
+        server = 0;
+        kill(pid, SIGKILL);
+        CHECK(waitpid(pid, &status, 0) == pid);
         CHECK(WIFSIGNALED(status));
         printf("%s\n", ok ? "PASS" : "FAIL");
         return ok ? 0 : 1;
