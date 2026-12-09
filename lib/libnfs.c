@@ -446,6 +446,8 @@ nfs_set_context_args(struct nfs_context *nfs, const char *arg, const char *val)
 		nfs_set_nfsport(nfs, atoi(val));
 	} else if (!strcmp(arg, "mountport")) {
 		nfs_set_mountport(nfs, atoi(val));
+	} else if (!strcmp(arg, "rawmountpath")) {
+		nfs_set_raw_mount_path(nfs, atoi(val));
 	} else if (!strcmp(arg, "rsize")) {
 		nfs_set_readmax(nfs, atoi(val));
 	} else if (!strcmp(arg, "wsize")) {
@@ -3210,6 +3212,11 @@ void
 nfs_set_mountport(struct nfs_context *nfs, int port) {
 	nfs->nfsi->mountport = port;
 	rpc_set_mountport(nfs->rpc, port);
+}
+
+void
+nfs_set_raw_mount_path(struct nfs_context *nfs, int enabled) {
+	nfs->nfsi->raw_mount_path = !!enabled;
 }
 
 size_t

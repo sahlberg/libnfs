@@ -289,6 +289,9 @@ Arguments supported by libnfs are :
  mountport=<port>  : Use this port for the MOUNT protocol instead of
                      using portmapper. This argument is ignored for NFSv4
                      as it does not use the MOUNT protocol.
+ rawmountpath=<0|1>
+                   : Send MOUNT protocol paths without a leading slash.
+                     Default is 0. This argument is ignored for NFSv4.
  rsize=<int>       : This is the maximum number of bytes libnfs client will
                      ask in a single READ request. The actual value is the
                      minimum of this and the 'rtmax' value shared by the
