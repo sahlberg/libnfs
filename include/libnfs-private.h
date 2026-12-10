@@ -1139,6 +1139,7 @@ struct nfs_context_internal {
        int version;
        int nfsport;
        int mountport;
+       int raw_mount_path;
        uint32_t readdir_dircount;
        uint32_t readdir_maxcount;
 

@@ -786,6 +786,16 @@ nfs3_mount_5_cb(struct rpc_context *rpc, int status, void *command_data,
 	}
 }
 
+static char *
+nfs3_mount_path(struct nfs_context *nfs, char *path)
+{
+	if (nfs->nfsi->raw_mount_path && path && path[0] == '/') {
+		return path + 1;
+	}
+
+	return path;
+}
+
 struct mount_discovery_cb {
 	int wait_count;
 	int error;
@@ -990,7 +1000,8 @@ nfs3_mount_3_cb(struct rpc_context *rpc, int status, void *command_data,
 		md_item_cb->md_cb = md_cb;
 
 		if (rpc_mount3_mnt_task(rpc, nfs3_mount_4_cb,
-                                        res->ex_dir, md_item_cb) == NULL) {
+					nfs3_mount_path(nfs, res->ex_dir),
+					md_item_cb) == NULL) {
                         nfs_set_error(nfs, "%s: %s",
                                       __FUNCTION__, rpc_get_error(rpc));
 			if (md_cb->wait_count == 0) {
@@ -1136,7 +1147,8 @@ nfs3_mount_1_cb(struct rpc_context *rpc, int status, void *command_data,
 		return;
 	}
 
-	if (rpc_mount3_mnt_task(rpc, nfs3_mount_2_cb, nfs->nfsi->export,
+	if (rpc_mount3_mnt_task(rpc, nfs3_mount_2_cb,
+				nfs3_mount_path(nfs, nfs->nfsi->export),
                                 data) == NULL) {
                 nfs_set_error(nfs, "%s: %s.", __FUNCTION__, rpc_get_error(nfs->rpc));
 		data->cb(-ENOMEM, nfs, nfs_get_error(nfs), data->private_data);
@@ -1241,7 +1253,8 @@ nfs3_umount_1_cb(struct rpc_context *rpc, int status, void *command_data,
 		return;
 	}
 
-	if (rpc_mount3_umnt_task(rpc, nfs3_umount_2_cb, nfs->nfsi->export,
+	if (rpc_mount3_umnt_task(rpc, nfs3_umount_2_cb,
+				nfs3_mount_path(nfs, nfs->nfsi->export),
                                  data) == NULL) {
                 nfs_set_error(nfs, "%s: %s.", __FUNCTION__, rpc_get_error(rpc));
 		data->cb(-ENOMEM, nfs, nfs_get_error(nfs), data->private_data);
@@ -5136,4 +5149,3 @@ nfs3_open_async(struct nfs_context *nfs, const char *path, int flags,
 	}
 	return 0;
 }
-
