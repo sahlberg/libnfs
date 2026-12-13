@@ -672,6 +672,7 @@ void rpc_destroy_context(struct rpc_context *rpc)
 	assert(rpc->magic == RPC_CONTEXT_MAGIC);
 
 	rpc_nfs40_stop_renew(rpc);
+	rpc_cancel_connect(rpc);
 	rpc_fail_reading_pdu(rpc, RPC_STATUS_CANCEL, NULL);
 	rpc_purge_all_pdus(rpc, RPC_STATUS_CANCEL, NULL);
 	if (rpc->nfs40_renew_auth) {

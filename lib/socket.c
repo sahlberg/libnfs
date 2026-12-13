@@ -1484,6 +1484,12 @@ maybe_call_connect_cb(struct rpc_context *rpc, int status)
 	tmp_cb(rpc, status, rpc->error_string, rpc->connect_data);
 }
 
+void
+rpc_cancel_connect(struct rpc_context *rpc)
+{
+	maybe_call_connect_cb(rpc, RPC_STATUS_CANCEL);
+}
+
 /*
  * Return value of -1 indicates that the timeout scan discovered one or more
  * RPCs with major timeout and caller MUST terminate the connection to try fix
