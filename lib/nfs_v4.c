@@ -3406,8 +3406,8 @@ nfs4_write_append_cb(struct rpc_context *rpc, int status, void *command_data,
         if (nfs4_pwrite_async_internal(nfs, nfsfh,
                                        buf, (size_t)count, offset,
                                        data->cb, data->private_data, 1) < 0) {
-                free_nfs4_cb_data(data);
                 data->cb(-ENOMEM, nfs, nfs_get_error(nfs), data->private_data);
+                free_nfs4_cb_data(data);
                 return;
         }
 
