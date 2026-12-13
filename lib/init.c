@@ -611,6 +611,7 @@ void rpc_destroy_context(struct rpc_context *rpc)
 {
 	assert(rpc->magic == RPC_CONTEXT_MAGIC);
 
+	rpc_cancel_connect(rpc);
 	rpc_purge_all_pdus(rpc, RPC_STATUS_CANCEL, NULL);
 
 	rpc_free_all_fragments(rpc);

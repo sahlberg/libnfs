@@ -776,6 +776,7 @@ int rpc_process_pdu(struct rpc_context *rpc, char *buf, int size);
 struct rpc_pdu *rpc_find_pdu(struct rpc_context *rpc, uint32_t xid);
 struct rpc_pdu *rpc_find_reply_pdu(struct rpc_context *rpc, uint32_t xid);
 void rpc_error_all_pdus(struct rpc_context *rpc, const char *error);
+void rpc_cancel_connect(struct rpc_context *rpc);
 
 /*
  * XXX This holds rpc->rpc_mutex, so if the caller is already holding

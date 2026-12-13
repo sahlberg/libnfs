@@ -110,6 +110,7 @@
 
 static int
 rpc_reconnect_requeue(struct rpc_context *rpc);
+static void reconnect_cb(struct rpc_context *, int, void *, void *);
 
 static int
 rpc_set_sockaddr(struct rpc_context *rpc, const char *server, int port);
@@ -1279,6 +1280,16 @@ maybe_call_connect_cb(struct rpc_context *rpc, int status)
 
 	rpc->connect_cb = NULL;
 	tmp_cb(rpc, status, rpc->error_string, rpc->connect_data);
+}
+
+void
+rpc_cancel_connect(struct rpc_context *rpc)
+{
+	if (rpc->connect_cb == reconnect_cb) {
+		rpc->connect_cb = NULL;
+		return;
+	}
+	maybe_call_connect_cb(rpc, RPC_STATUS_CANCEL);
 }
 
 /*
