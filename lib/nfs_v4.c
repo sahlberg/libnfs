@@ -4298,7 +4298,7 @@ nfs4_pwrite_async_internal(struct nfs_context *nfs, struct nfsfh *nfsfh,
         if (data == NULL) {
                 nfs_set_error(nfs, "Out of memory. Failed to allocate "
                               "cb data");
-                return -1;
+                return -ENOMEM;
         }
 
         data->nfs          = nfs;
@@ -4341,7 +4341,7 @@ nfs4_write_append_cb(struct rpc_context *rpc, int status, void *command_data,
         COMPOUND4res *res = command_data;
         GETATTR4resok *garesok = NULL;
         struct nfsfh *nfsfh;
-        int i;
+        int i, ret;
         uint64_t offset;
         char *buf;
         uint32_t count;
@@ -4377,10 +4377,11 @@ nfs4_write_append_cb(struct rpc_context *rpc, int status, void *command_data,
                              garesok->obj_attributes.attr_vals.attrlist4_len);
         offset = st.nfs_size;
 
-        if (nfs4_pwrite_async_internal(nfs, nfsfh,
-                                       buf, (size_t)count, offset,
-                                       data->cb, data->private_data, 1) < 0) {
-                data->cb(-ENOMEM, nfs, nfs_get_error(nfs), data->private_data);
+        ret = nfs4_pwrite_async_internal(nfs, nfsfh,
+                                         buf, (size_t)count, offset,
+                                         data->cb, data->private_data, 1);
+        if (ret < 0) {
+                data->cb(ret, nfs, nfs_get_error(nfs), data->private_data);
                 free_nfs4_cb_data(data);
                 return;
         }
