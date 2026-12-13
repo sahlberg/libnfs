@@ -5037,7 +5037,7 @@ nfs3_create_continue_internal(struct nfs_context *nfs,
                               "call for %s/%s", data->path, str);
 		data->cb(-ENOMEM, nfs, nfs_get_error(nfs),
                          data->private_data);
-		free_open_cb_data(data);
+		free_nfs_cb_data(data);
 		return -1;
 	}
 	return 0;
