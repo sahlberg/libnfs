@@ -1298,7 +1298,8 @@ nfs42_op_create_session(struct nfs_context *nfs, nfs_argop4 *op,
          */
         csargs->csa_fore_chan_attrs.ca_maxrequestsize = MAX_FRAGMENT_SIZE;
         csargs->csa_fore_chan_attrs.ca_maxresponsesize = NFS_MAX_RECV_XFER_SIZE;
-        csargs->csa_fore_chan_attrs.ca_maxresponsesize_cached = 0;
+        /* Room for a SEQUENCE-only reply: the session keepalive. */
+        csargs->csa_fore_chan_attrs.ca_maxresponsesize_cached = 4096;
         csargs->csa_fore_chan_attrs.ca_maxoperations = 64;
         csargs->csa_fore_chan_attrs.ca_maxrequests = NFS4_MAX_SLOTS;
         csargs->csa_fore_chan_attrs.ca_rdma_ird.ca_rdma_ird_len = 0;
