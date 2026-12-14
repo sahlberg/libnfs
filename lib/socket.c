@@ -39,6 +39,12 @@
 #include <win32/win32_compat.h>
 #endif
 
+/* Platforms where dup2() cannot target a socket. Ports may define it too. */
+#if !defined(LIBNFS_NO_SOCKET_DUP2) && \
+    (defined(WIN32) || defined(PS3_PPU) || defined(PS2_EE))
+#define LIBNFS_NO_SOCKET_DUP2
+#endif
+
 #ifdef HAVE_ARPA_INET_H
 #include <arpa/inet.h>
 #endif
@@ -284,8 +290,11 @@ rpc_get_fd(struct rpc_context *rpc)
 {
 	assert(rpc->magic == RPC_CONTEXT_MAGIC);
 
-#if defined(WIN32) || defined(PS3_PPU) || defined(PS2_EE)
+#ifdef LIBNFS_NO_SOCKET_DUP2
 	if (rpc->reconnect_due)
+		return -1;
+#else
+	if (rpc->reconnect_due && rpc->no_dup2)
 		return -1;
 #endif
 	if (rpc->old_fd) {
@@ -2341,23 +2350,26 @@ rpc_connect_sockaddr_async(struct rpc_context *rpc)
 #endif
 
 	if (rpc->old_fd) {
-#if !defined(WIN32) && !defined(PS3_PPU) && !defined(PS2_EE)
-		if (dup2(rpc->fd, rpc->old_fd) == -1) {
-			rpc_set_error(rpc, "dup2() failed: %s", strerror(errno));
-			return -1;
+#ifndef LIBNFS_NO_SOCKET_DUP2
+		if (!rpc->no_dup2 && dup2(rpc->fd, rpc->old_fd) == -1) {
+			RPC_LOG(rpc, 1, "dup2() onto fd %d failed: %s. Closing "
+				"it, the descriptor changes on reconnect",
+				rpc->old_fd, strerror(errno));
+			rpc->no_dup2 = 1;
 		}
-		close(rpc->fd);
-		rpc->fd = rpc->old_fd;
+		if (!rpc->no_dup2) {
+			close(rpc->fd);
+			rpc->fd = rpc->old_fd;
+		} else
+#endif
+		{
+			close(rpc->old_fd);
+			rpc->old_fd = 0;
+		}
 		if (rpc->reconnect_write_fd != -1) {
 			close(rpc->reconnect_write_fd);
 			rpc->reconnect_write_fd = -1;
 		}
-#else
-		/* On Windows dup2 does not work on sockets
-		 * instead just close the old socket */
-		close(rpc->old_fd);
-		rpc->old_fd = 0;
-#endif
 	}
 
 	/* Some systems allow you to set capabilities on an executable
@@ -2841,11 +2853,14 @@ reconnect_cb(struct rpc_context *rpc, int status, void *data,
 static int
 rpc_park_reconnect_fd(struct rpc_context *rpc)
 {
-#if !defined(WIN32) && !defined(PS3_PPU) && !defined(PS2_EE)
+#ifndef LIBNFS_NO_SOCKET_DUP2
 	int pipefd[2];
-	int fd = rpc_get_fd(rpc);
-	int flags = fcntl(fd, F_GETFD);
+	int fd, flags, error;
 
+	if (rpc->no_dup2)
+		return 0;
+	fd = rpc_get_fd(rpc);
+	flags = fcntl(fd, F_GETFD);
 	if (flags == -1) {
 		rpc_set_error(rpc, "Invalid reconnect descriptor: %s", strerror(errno));
 		return -1;
@@ -2854,21 +2869,35 @@ rpc_park_reconnect_fd(struct rpc_context *rpc)
 		rpc_set_error(rpc, "pipe() for reconnect delay failed: %s", strerror(errno));
 		return -1;
 	}
-	if (fcntl(pipefd[1], F_SETFD, FD_CLOEXEC) == -1 ||
-	    dup2(pipefd[0], fd) == -1 || fcntl(fd, F_SETFD, flags) == -1) {
-		int error = errno;
+	if (fcntl(pipefd[1], F_SETFD, FD_CLOEXEC) == -1) {
+		goto failed;
+	}
+	if (dup2(pipefd[0], fd) == -1) {
+		RPC_LOG(rpc, 1, "dup2() onto fd %d failed: %s. Not polling "
+			"it until the reconnect", fd, strerror(errno));
 		close(pipefd[0]);
 		close(pipefd[1]);
-		rpc_set_error(rpc, "Failed to park reconnect descriptor: %s", strerror(error));
-		return -1;
+		rpc->no_dup2 = 1;
+		return 0;
+	}
+	if (fcntl(fd, F_SETFD, flags) == -1) {
+		goto failed;
 	}
 	close(pipefd[0]);
 	rpc->fd = rpc->old_fd = fd;
 	rpc->reconnect_write_fd = pipefd[1];
+	return 0;
+
+ failed:
+	error = errno;
+	close(pipefd[0]);
+	close(pipefd[1]);
+	rpc_set_error(rpc, "Failed to park reconnect descriptor: %s", strerror(error));
+	return -1;
 #else
 	(void)rpc;
-#endif
 	return 0;
+#endif
 }
 
 /* Retry only transport errors that can clear when the network returns.
