@@ -135,14 +135,11 @@ static void serve_null(struct rpc_context *rpc, int peer, struct result *r)
         CHECK(rpc_service(rpc, POLLIN) == 0);
         CHECK(r->calls == 1 && r->status == RPC_STATUS_SUCCESS);
 }
-static void recovery(void)
+static int listen_loopback(struct rpc_context *rpc)
 {
-        struct result r = {0}, second = {0};
-        int old_peer, listener, peer, i, registered_fd, writer, flags;
         struct sockaddr_in address = {0};
         socklen_t length = sizeof(address);
-        struct rpc_context *rpc = fixture(-1, &r, &old_peer);
-        listener = socket(AF_INET, SOCK_STREAM, 0);
+        int listener = socket(AF_INET, SOCK_STREAM, 0);
         CHECK(listener >= 0);
         address.sin_family = AF_INET;
         address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -150,6 +147,23 @@ static void recovery(void)
         CHECK(listen(listener, 1) == 0);
         CHECK(getsockname(listener, (struct sockaddr *)&address, &length) == 0);
         memcpy(&rpc->s, &address, sizeof(address));
+        return listener;
+}
+static int accept_loopback(int listener)
+{
+        struct pollfd ready = { .fd = listener, .events = POLLIN };
+        int peer;
+        CHECK(poll(&ready, 1, 2000) == 1);
+        peer = accept(listener, NULL, NULL);
+        CHECK(peer >= 0);
+        return peer;
+}
+static void recovery(void)
+{
+        struct result r = {0}, second = {0};
+        int old_peer, listener, peer, i, registered_fd, writer, flags;
+        struct rpc_context *rpc = fixture(-1, &r, &old_peer);
+        listener = listen_loopback(rpc);
         registered_fd = rpc_get_fd(rpc);
         flags = fcntl(registered_fd, F_GETFD);
         injected_errno = ENETUNREACH;
@@ -180,12 +194,7 @@ static void recovery(void)
         CHECK(rpc_get_fd(rpc) == registered_fd);
         CHECK(rpc->reconnect_write_fd == -1);
         CHECK(fcntl(writer, F_GETFD) == -1 && errno == EBADF);
-        {
-                struct pollfd ready = { .fd = listener, .events = POLLIN };
-                CHECK(poll(&ready, 1, 2000) == 1);
-        }
-        peer = accept(listener, NULL, NULL);
-        CHECK(peer >= 0);
+        peer = accept_loopback(listener);
         CHECK(rpc_service(rpc, POLLOUT) == 0 && rpc->is_connected);
         serve_null(rpc, peer, &r);
         CHECK(rpc_nfs4_null_task(rpc, complete, &second) != NULL);
@@ -283,55 +292,64 @@ static void asynchronous_error(int events)
         CHECK(r.calls == 1);
         close(peer);
 }
-static void pipe_failures(void)
-{
-        int failure;
-        for (failure = 0; failure < 2; failure++) {
-                struct result r = {0};
-                int peer, fd;
-                struct rpc_context *rpc = fixture(-1, &r, &peer);
-                fd = rpc_get_fd(rpc);
-                injected_errno = ENETUNREACH;
-                injected_pipe_errno = failure == 0 ? EMFILE : 0;
-                injected_dup_errno = failure == 1 ? EIO : 0;
-                CHECK(rpc_service(rpc, POLLHUP) == -1);
-                CHECK(r.calls == 1 && r.status == RPC_STATUS_ERROR);
-                CHECK(!rpc->reconnect_due && rpc->reconnect_write_fd == -1);
-                CHECK(strstr(rpc_get_error(rpc), failure ? "park reconnect" : "pipe()") != NULL);
-                if (failure) {
-                        CHECK(fcntl(parked_pipe[0], F_GETFD) == -1 && errno == EBADF);
-                        CHECK(fcntl(parked_pipe[1], F_GETFD) == -1 && errno == EBADF);
-                }
-                injected_pipe_errno = injected_dup_errno = 0;
-                rpc_destroy_context(rpc);
-                CHECK(fcntl(fd, F_GETFD) == -1 && errno == EBADF);
-                close(peer);
-        }
-        puts("PASS: pipe/setup failures remain terminal and release descriptors");
-}
-static void replacement_failure(void)
+static void pipe_failure(void)
 {
         struct result r = {0};
-        int peer, fd, writer, socket_fd;
+        int peer, fd;
         struct rpc_context *rpc = fixture(-1, &r, &peer);
         fd = rpc_get_fd(rpc);
         injected_errno = ENETUNREACH;
-        CHECK(rpc_service(rpc, POLLHUP) == 0);
-        writer = rpc->reconnect_write_fd;
-        injected_dup_errno = EIO;
-        fail_socket_dup = 1;
-        due(rpc);
-        CHECK(rpc_service(rpc, 0) == -1);
-        CHECK(r.calls == 1 && !rpc->reconnect_due);
-        CHECK(rpc->reconnect_write_fd == -1);
-        CHECK(fcntl(writer, F_GETFD) == -1 && errno == EBADF);
-        socket_fd = rpc->fd;
-        CHECK(socket_fd != fd);
-        injected_dup_errno = fail_socket_dup = 0;
+        injected_pipe_errno = EMFILE;
+        CHECK(rpc_service(rpc, POLLHUP) == -1);
+        CHECK(r.calls == 1 && r.status == RPC_STATUS_ERROR);
+        CHECK(!rpc->reconnect_due && rpc->reconnect_write_fd == -1);
+        CHECK(strstr(rpc_get_error(rpc), "pipe()") != NULL);
+        injected_pipe_errno = 0;
         rpc_destroy_context(rpc);
         CHECK(fcntl(fd, F_GETFD) == -1 && errno == EBADF);
-        CHECK(fcntl(socket_fd, F_GETFD) == -1 && errno == EBADF);
         close(peer);
+        puts("PASS: pipe() failure remains terminal and releases descriptors");
+}
+/* mode 0: parking dup2() fails, 1: socket dup2() fails after a park, 2: both */
+static void dup2_fallback(int mode)
+{
+        struct result r = {0};
+        int old_peer, listener, peer, fd, writer = -1;
+        struct rpc_context *rpc = fixture(-1, &r, &old_peer);
+        listener = listen_loopback(rpc);
+        fd = rpc_get_fd(rpc);
+        injected_errno = ENETUNREACH;
+        injected_dup_errno = mode == 1 ? 0 : EPERM;
+        fail_socket_dup = mode == 2;
+        CHECK(rpc_service(rpc, POLLHUP) == 0 && !r.calls && rpc->reconnect_due);
+        if (mode == 1) {
+                writer = rpc->reconnect_write_fd;
+                CHECK(writer >= 0 && rpc_get_fd(rpc) == fd && !rpc->no_dup2);
+                injected_dup_errno = EPERM;
+                fail_socket_dup = 1;
+        } else {
+                CHECK(rpc->no_dup2 && rpc->reconnect_write_fd == -1);
+                CHECK(rpc_get_fd(rpc) == -1 && rpc_which_events(rpc) == 0);
+        }
+        if (mode == 0) {
+                CHECK(fcntl(parked_pipe[0], F_GETFD) == -1 && errno == EBADF);
+                CHECK(fcntl(parked_pipe[1], F_GETFD) == -1 && errno == EBADF);
+        }
+        injected_errno = 0;
+        due(rpc);
+        CHECK(rpc_service(rpc, 0) == 0 && !r.calls);
+        CHECK(rpc->no_dup2 && rpc->old_fd == 0 && rpc->reconnect_write_fd == -1);
+        CHECK(rpc->fd >= 0 && rpc_get_fd(rpc) == rpc->fd);
+        if (writer >= 0) {
+                CHECK(fcntl(writer, F_GETFD) == -1 && errno == EBADF);
+                CHECK(fcntl(fd, F_GETFD) == -1 && errno == EBADF);
+        }
+        peer = accept_loopback(listener);
+        CHECK(rpc_service(rpc, POLLOUT) == 0 && rpc->is_connected);
+        serve_null(rpc, peer, &r);
+        injected_dup_errno = fail_socket_dup = 0;
+        rpc_destroy_context(rpc);
+        close(peer); close(listener); close(old_peer);
 }
 static void disable_during_backoff(void)
 {
@@ -354,7 +372,10 @@ int main(void)
         int i;
         alarm(20);
         recovery(); limits(); request_timeout();
-        pipe_failures(); replacement_failure(); disable_during_backoff();
+        pipe_failure(); disable_during_backoff();
+        for (i = 0; i < 3; i++)
+                dup2_fallback(i);
+        puts("PASS: a failing dup2() falls back to a new descriptor and recovers");
         termination(0, ENETUNREACH); termination(1, ENETUNREACH);
         termination(0, EINVAL);
         asynchronous_error(POLLOUT);

@@ -360,6 +360,7 @@ struct rpc_context {
 	int fd;
         int socket_disabled; /* Do not allow read/write to the socket */
 	int old_fd;
+	int no_dup2; /* dup2() onto a socket failed, let the fd change */
 	int reconnect_write_fd; /* Keeps the parked reconnect pipe idle. */
 	/*
 	 * eventfd used to wake the multithreading service thread out of poll()
