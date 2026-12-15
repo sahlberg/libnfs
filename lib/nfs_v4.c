@@ -1923,7 +1923,9 @@ nfs4_lookup_path_1_cb(struct rpc_context *rpc, int status, void *command_data,
                 return;
         }
 
-        for (i = 0; i < (int)res->resarray.resarray_len; i++) {
+        /* Only the walk's own GETATTR, not one a filler added */
+        for (i = 0; i < (int)res->resarray.resarray_len &&
+                     i < (int)data->walk.reads; i++) {
                 if (res->resarray.resarray_val[i].resop == OP_GETATTR) {
                         GETATTR4resok *garesok;
                         struct nfs_stat_64 st;

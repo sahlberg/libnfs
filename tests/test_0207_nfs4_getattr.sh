@@ -38,6 +38,11 @@ echo -n "test nfs4_getattr() size ... "
 grep "^size:32768$" "${TESTDIR}/output" >/dev/null || failure
 success
 
+echo -n "test nfs4_getattr() change and owner ... "
+./prog_nfs4_getattr "${TESTURL}/?version=${VERS}" "." /testfile change,owner > "${TESTDIR}/output" || failure
+grep "^owner:." "${TESTDIR}/output" >/dev/null || failure
+success
+
 echo -n "test nfs4_getattr() type of a directory ... "
 ./prog_nfs4_getattr "${TESTURL}/?version=${VERS}" "." /subdir > "${TESTDIR}/output" || failure
 grep "^type:2$" "${TESTDIR}/output" >/dev/null || failure

@@ -1,6 +1,7 @@
 /*
- * Test for nfs4_getattr(): request TYPE, CHANGE and SIZE for a path
- * and print the decoded values for test_0207_nfs4_getattr.sh to check.
+ * Test for nfs4_getattr(): request TYPE, CHANGE and SIZE, or the comma
+ * separated attributes given, for a path and print the decoded values for
+ * test_0207_nfs4_getattr.sh to check.
  */
 
 #define _FILE_OFFSET_BITS 64
@@ -18,7 +19,8 @@
 
 void usage(void)
 {
-	fprintf(stderr, "Usage: prog_nfs4_getattr <url> <cwd> <path>\n");
+	fprintf(stderr, "Usage: prog_nfs4_getattr <url> <cwd> <path> "
+		"[type,change,size,owner]\n");
 	exit(1);
 }
 
@@ -53,8 +55,8 @@ static uint64_t get_u64(const char **buf, int *len)
 }
 
 /*
- * Decode only what we asked for: TYPE, CHANGE and SIZE. They are attributes
- * 1, 3 and 4, and the server returns them in that order.
+ * Decode only what we can ask for: TYPE, CHANGE, SIZE and OWNER. They are
+ * attributes 1, 3, 4 and 36, and the server returns them in that order.
  */
 static void print_attrs(const struct fattr4 *attrs)
 {
@@ -71,6 +73,18 @@ static void print_attrs(const struct fattr4 *attrs)
 	if (attr_is_set(attrs, FATTR4_SIZE)) {
 		printf("size:%" PRIu64 "\n", get_u64(&buf, &len));
 	}
+	if (attr_is_set(attrs, FATTR4_OWNER)) {
+		uint32_t slen = get_u32(&buf, &len);
+		uint32_t pad = (4 - (slen & 3)) & 3;
+
+		if (slen > (uint32_t)len || pad > (uint32_t)len - slen) {
+			fprintf(stderr, "Short fattr4\n");
+			exit(1);
+		}
+		printf("owner:%.*s\n", (int)slen, buf);
+		buf += slen + pad;
+		len -= slen + pad;
+	}
 	if (len != 0) {
 		fprintf(stderr, "%d bytes left over in fattr4\n", len);
 		exit(1);
@@ -82,14 +96,35 @@ int main(int argc, char *argv[])
 	struct nfs_context *nfs = NULL;
 	struct nfs_url *url = NULL;
 	struct fattr4 attrs;
-	uint32_t bitmap[1] = {
-		1U << FATTR4_TYPE | 1U << FATTR4_CHANGE | 1U << FATTR4_SIZE
-	};
+	uint32_t bitmap[2] = { 0, 0 };
+	char *attr, *list;
 	int ret = 0;
 
-	if (argc != 4) {
+	if (argc != 4 && argc != 5) {
 		usage();
 	}
+
+	list = strdup(argc == 5 ? argv[4] : "type,change,size");
+	if (list == NULL) {
+		exit(1);
+	}
+	for (attr = strtok(list, ","); attr; attr = strtok(NULL, ",")) {
+		int a;
+
+		if (!strcmp(attr, "type")) {
+			a = FATTR4_TYPE;
+		} else if (!strcmp(attr, "change")) {
+			a = FATTR4_CHANGE;
+		} else if (!strcmp(attr, "size")) {
+			a = FATTR4_SIZE;
+		} else if (!strcmp(attr, "owner")) {
+			a = FATTR4_OWNER;
+		} else {
+			usage();
+		}
+		bitmap[a / 32] |= 1U << (a % 32);
+	}
+	free(list);
 
 	nfs = nfs_init_context();
 	if (nfs == NULL) {
@@ -119,7 +154,7 @@ int main(int argc, char *argv[])
 		goto finished;
 	}
 
-	if (nfs4_getattr(nfs, argv[3], bitmap, 1, &attrs)) {
+	if (nfs4_getattr(nfs, argv[3], bitmap, 2, &attrs)) {
 		fprintf(stderr, "Failed to getattr file : %s\n",
 			nfs_get_error(nfs));
 		ret = 1;
