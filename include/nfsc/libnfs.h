@@ -326,8 +326,12 @@ EXTERN int nfs_set_hash_size(struct nfs_context *nfs, int hashes);
  *                     using portmapper. This argument is ignored for NFSv4
  *                     as it does not use the MOUNT protocol.
  * rawmountpath=<0|1>
- *                   : Send MOUNT protocol paths without a leading slash.
- *                     Default is 0. This argument is ignored for NFSv4.
+ *                   : Send MOUNT protocol paths without a leading slash, for
+ *                     servers that reject an export path that starts with one.
+ *                     Exactly one leading slash is removed from the export.
+ *                     Default is 0. This requires version=3 and is ignored
+ *                     otherwise, as NFSv4 walks the export path itself and
+ *                     needs the leading slash.
  * readdir-buffer=<count> | readdir-buffer=<dircount>,<maxcount>
  *                   : Set the buffer size for READDIRPLUS, where dircount is
  *                     the maximum amount of bytes the server should use to
@@ -406,7 +410,6 @@ EXTERN void nfs_set_autoreconnect(struct nfs_context *nfs, int num_retries);
 EXTERN void nfs_set_retrans(struct nfs_context *nfs, int retrans);
 EXTERN void nfs_set_nfsport(struct nfs_context *nfs, int port);
 EXTERN void nfs_set_mountport(struct nfs_context *nfs, int port);
-EXTERN void nfs_set_raw_mount_path(struct nfs_context *nfs, int enabled);
 EXTERN size_t nfs_get_readdir_maxcount(struct nfs_context *nfs);
 EXTERN void nfs_set_readdir_max_buffer_size(struct nfs_context *nfs, uint32_t dircount, uint32_t maxcount);
 

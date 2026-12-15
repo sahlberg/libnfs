@@ -26,7 +26,15 @@ echo -n "Parsing a url with escaped delimiters ..."
 success
 
 echo -n "Parsing a url with a raw MOUNT path ..."
-./prog_parse_url_full "nfs://127.0.0.1/dir/file?version=3&rawmountpath=1" "127.0.0.1" "0" "/dir" "/file" || failure
+./prog_parse_url_full "nfs://127.0.0.1/dir/file?version=3&rawmountpath=1" "127.0.0.1" "0" "dir" "/file" || failure
+success
+
+echo -n "Parsing a url with a raw MOUNT path and no version ..."
+./prog_parse_url_full "nfs://127.0.0.1/dir/file?rawmountpath=1" "127.0.0.1" "0" "/dir" "/file" || failure
+success
+
+echo -n "Parsing a url with a raw MOUNT path on NFSv4 ..."
+./prog_parse_url_full "nfs://127.0.0.1/dir/file?version=4&rawmountpath=1" "127.0.0.1" "0" "/dir" "/file" || failure
 success
 
 echo -n "Parsing a url with an escaped NUL ..."
