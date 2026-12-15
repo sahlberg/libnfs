@@ -446,6 +446,8 @@ nfs_set_context_args(struct nfs_context *nfs, const char *arg, const char *val)
 		nfs_set_nfsport(nfs, atoi(val));
 	} else if (!strcmp(arg, "mountport")) {
 		nfs_set_mountport(nfs, atoi(val));
+	} else if (!strcmp(arg, "rawmountpath")) {
+		nfs->nfsi->raw_mount_path = !!atoi(val);
 	} else if (!strcmp(arg, "rsize")) {
 		nfs_set_readmax(nfs, atoi(val));
 	} else if (!strcmp(arg, "wsize")) {
@@ -726,6 +728,24 @@ flags:
 		nfs_destroy_url(urls);
 		return NULL;
 	}
+
+	/*
+	 * Every path after nfs://host begins with a slash, but some NFSv3
+	 * servers only accept a MOUNT path without one. Drop exactly one
+	 * leading slash here so that the export, and with it what goes on the
+	 * wire, is what such a server expects. A path that is just "/" is left
+	 * alone rather than turned into an empty export.
+	 *
+	 * This is limited to an explicitly requested NFSv3. NFSv4 walks the
+	 * export path itself and needs the leading slash, and the default
+	 * version retries the mount as NFSv4 when NFSv3 fails.
+	 */
+	if (nfs->nfsi->raw_mount_path && nfs->nfsi->version == NFS_V3 &&
+	    !nfs->nfsi->default_version &&
+	    urls->path && urls->path[0] == '/' && urls->path[1] != '\0') {
+		memmove(urls->path, urls->path + 1, strlen(urls->path));
+	}
+
 	if (urls->server && strlen(urls->server) <= 1) {
 		free(urls->server);
 		urls->server = NULL;

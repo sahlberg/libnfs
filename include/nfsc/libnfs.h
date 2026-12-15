@@ -325,6 +325,13 @@ EXTERN int nfs_set_hash_size(struct nfs_context *nfs, int hashes);
  * mountport=<port>  : Use this port for the MOUNT protocol instead of
  *                     using portmapper. This argument is ignored for NFSv4
  *                     as it does not use the MOUNT protocol.
+ * rawmountpath=<0|1>
+ *                   : Send MOUNT protocol paths without a leading slash, for
+ *                     servers that reject an export path that starts with one.
+ *                     Exactly one leading slash is removed from the export.
+ *                     Default is 0. This requires version=3 and is ignored
+ *                     otherwise, as NFSv4 walks the export path itself and
+ *                     needs the leading slash.
  * readdir-buffer=<count> | readdir-buffer=<dircount>,<maxcount>
  *                   : Set the buffer size for READDIRPLUS, where dircount is
  *                     the maximum amount of bytes the server should use to
