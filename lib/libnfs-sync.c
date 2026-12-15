@@ -681,6 +681,7 @@ nfs4_getattr_cb(int status, struct nfs_context *nfs, void *data,
 	if (len) {
 		dst->attrmask.bitmap4_val = malloc(len);
 		if (dst->attrmask.bitmap4_val == NULL) {
+			nfs_set_error(nfs, "Out of memory");
 			status = -ENOMEM;
 			goto finished;
 		}
@@ -693,6 +694,7 @@ nfs4_getattr_cb(int status, struct nfs_context *nfs, void *data,
 		dst->attr_vals.attrlist4_val = malloc(len);
 		if (dst->attr_vals.attrlist4_val == NULL) {
 			nfs4_free_fattr4(dst);
+			nfs_set_error(nfs, "Out of memory");
 			status = -ENOMEM;
 			goto finished;
 		}
