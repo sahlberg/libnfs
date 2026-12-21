@@ -85,3 +85,6 @@ TESTS += prog_tls_reconnect
 
 check_PROGRAMS += prog_nfs4_seq_refused
 TESTS += prog_nfs4_seq_refused
+
+check_PROGRAMS += prog_udp_reply
+TESTS += prog_udp_reply

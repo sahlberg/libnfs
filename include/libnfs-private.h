@@ -951,6 +951,8 @@ int rpc_queue_pdu2(struct rpc_context *rpc, struct rpc_pdu *pdu, int prio);
 void rpc_wakeup_service_thread(struct rpc_context *rpc);
 int rpc_process_pdu(struct rpc_context *rpc, char *buf, int size);
 struct rpc_pdu *rpc_find_pdu(struct rpc_context *rpc, uint32_t xid);
+struct rpc_pdu *rpc_find_pdu_keep_broadcast(struct rpc_context *rpc,
+                                            uint32_t xid);
 struct rpc_pdu *rpc_find_reply_pdu(struct rpc_context *rpc, uint32_t xid);
 int rpc_cancel_sent_pdu(struct rpc_context *rpc, uint32_t xid);
 void rpc_error_all_pdus(struct rpc_context *rpc, const char *error);

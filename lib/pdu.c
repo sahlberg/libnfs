@@ -1573,11 +1573,15 @@ static int rpc_process_call(struct rpc_context *rpc, ZDR *zdr)
 }
 
 static struct rpc_pdu *rpc_find_pdu_in(struct rpc_context *rpc, uint32_t xid,
-                                       int sent_only, int probe_only)
+                                       int sent_only, int probe_only,
+                                       int keep_broadcast)
 {
 	struct rpc_pdu *pdu, *prev_pdu;
 	struct rpc_queue *q;
 	unsigned int hash;
+        bool_t leave_broadcast = keep_broadcast && rpc->is_udp &&
+                                 rpc->is_broadcast;
+        bool_t left_linked = 0;
 
 #ifdef HAVE_MULTITHREADING
         if (rpc->multithreading_enabled) {
@@ -1612,7 +1616,9 @@ static struct rpc_pdu *rpc_find_pdu_in(struct rpc_context *rpc, uint32_t xid,
 			prev_pdu = pdu;
 			continue;
 		}
-		if (rpc->is_udp == 0 || rpc->is_broadcast == 0) {
+		if (leave_broadcast) {
+			left_linked = 1;
+		} else {
 			/* Singly-linked but we track head and tail */
 			if (pdu == q->head)
 				q->head = pdu->next;
@@ -1639,7 +1645,9 @@ static struct rpc_pdu *rpc_find_pdu_in(struct rpc_context *rpc, uint32_t xid,
 			prev_pdu = pdu;
 			continue;
 		}
-		if (rpc->is_udp == 0 || rpc->is_broadcast == 0) {
+		if (leave_broadcast) {
+			left_linked = 1;
+		} else {
 			/* Singly-linked but we track head and tail */
 			if (pdu == q->head)
 				q->head = pdu->next;
@@ -1673,7 +1681,11 @@ static struct rpc_pdu *rpc_find_pdu_in(struct rpc_context *rpc, uint32_t xid,
                 }
         }
 #endif
-        if (pdu) {
+        /*
+         * A broadcast PDU is left on the queue so further replies can match
+         * it; keep its next pointer for the queue link.
+         */
+        if (pdu && !left_linked) {
                 pdu->next = NULL;
         }
 
@@ -1688,7 +1700,17 @@ static struct rpc_pdu *rpc_find_pdu_in(struct rpc_context *rpc, uint32_t xid,
 
 struct rpc_pdu *rpc_find_pdu(struct rpc_context *rpc, uint32_t xid)
 {
-        return rpc_find_pdu_in(rpc, xid, 0, 0);
+        return rpc_find_pdu_in(rpc, xid, 0, 0, 0);
+}
+
+/*
+ * UDP read path: broadcast PDUs stay queued so replies from more than one
+ * server can be delivered through the same PDU.
+ */
+struct rpc_pdu *rpc_find_pdu_keep_broadcast(struct rpc_context *rpc,
+                                            uint32_t xid)
+{
+        return rpc_find_pdu_in(rpc, xid, 0, 0, 1);
 }
 
 /* Until TLS is up the only reply we take is the one to the AUTH_TLS probe. */
@@ -1697,10 +1719,10 @@ struct rpc_pdu *rpc_find_reply_pdu(struct rpc_context *rpc, uint32_t xid)
 #ifdef HAVE_TLS
         if (rpc->use_tls &&
             rpc->tls_context.state != TLS_HANDSHAKE_COMPLETED) {
-                return rpc_find_pdu_in(rpc, xid, 1, 1);
+                return rpc_find_pdu_in(rpc, xid, 1, 1, 0);
         }
 #endif /* HAVE_TLS */
-        return rpc_find_pdu_in(rpc, xid, 0, 0);
+        return rpc_find_pdu_in(rpc, xid, 0, 0, 0);
 }
 
 /* Unsent pdus are left alone: the outqueue head may be half written. */
@@ -1708,8 +1730,16 @@ int rpc_cancel_sent_pdu(struct rpc_context *rpc, uint32_t xid)
 {
         struct rpc_pdu *pdu;
 
-        pdu = rpc_find_pdu_in(rpc, xid, 1, 0);
+        pdu = rpc_find_pdu_in(rpc, xid, 1, 0, 0);
         if (pdu) {
+                /*
+                 * A broadcast PDU is still on a queue when its callback runs.
+                 * If the callback cancels it, rpc->pdu must not be left
+                 * pointing at the freed PDU.
+                 */
+                if (rpc->pdu == pdu) {
+                        rpc->pdu = NULL;
+                }
                 rpc_free_pdu(rpc, pdu);
                 return 0;
         }
@@ -1724,6 +1754,9 @@ int rpc_cancel_pdu(struct rpc_context *rpc, struct rpc_pdu *pdu)
          */
         pdu = rpc_find_pdu(rpc, pdu->xid);
         if (pdu) {
+                if (rpc->pdu == pdu) {
+                        rpc->pdu = NULL;
+                }
                 rpc_free_pdu(rpc, pdu);
                 return 0;
         }

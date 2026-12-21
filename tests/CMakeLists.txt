@@ -124,3 +124,7 @@ set_tests_properties(prog_tls_reconnect PROPERTIES SKIP_RETURN_CODE 77)
 add_executable(prog_nfs4_seq_refused prog_nfs4_seq_refused.c)
 target_link_libraries(prog_nfs4_seq_refused nfs)
 add_test(NAME prog_nfs4_seq_refused COMMAND prog_nfs4_seq_refused)
+
+add_executable(prog_udp_reply prog_udp_reply.c)
+target_link_libraries(prog_udp_reply nfs)
+add_test(NAME prog_udp_reply COMMAND prog_udp_reply)
