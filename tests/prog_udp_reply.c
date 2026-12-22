@@ -113,16 +113,16 @@ static void null_cb(struct rpc_context *rpc, int status, void *data,
         null_calls[idx]++;
         if (status == RPC_STATUS_SUCCESS) {
                 null_success[idx]++;
-                if (cb_cancel_pdu) {
-                        struct rpc_pdu *pdu = cb_cancel_pdu;
-
-                        cb_cancel_pdu = NULL;
-                        cb_cancel_ret = rpc_cancel_pdu(rpc, pdu);
-                }
         } else if (status == RPC_STATUS_CANCEL) {
                 null_cancel[idx]++;
         } else {
                 null_error[idx]++;
+        }
+        if (cb_cancel_pdu) {
+                struct rpc_pdu *pdu = cb_cancel_pdu;
+
+                cb_cancel_pdu = NULL;
+                cb_cancel_ret = rpc_cancel_pdu(rpc, pdu);
         }
 }
 
@@ -250,98 +250,53 @@ static void test_broadcast_cancel_in_callback(void)
         close(server);
 }
 
-static int read_calls, read_status, read_res_status;
-static uint32_t read_count, read_len;
-static int read_eof;
-static const char *read_error;
-static unsigned char read_buf[32];
-
-static void read_cb(struct rpc_context *rpc, int status, void *data,
-                    void *private_data)
+static void test_broadcast_cancel_on_bad_reply(void)
 {
-        const READ3res *res = data;
-
-        (void)rpc;
-        (void)private_data;
-        read_calls++;
-        read_status = status;
-        if (status == RPC_STATUS_SUCCESS) {
-                read_res_status = res->status;
-                read_count = res->READ3res_u.resok.count;
-                read_eof = res->READ3res_u.resok.eof;
-                read_len = res->READ3res_u.resok.data.data_len;
-        } else {
-                read_error = data;
-        }
-}
-
-static void reset_read(void)
-{
-        read_calls = 0;
-        read_status = -1;
-        read_res_status = -1;
-        read_count = read_len = 0;
-        read_eof = 0;
-        read_error = NULL;
-        memset(read_buf, 0, sizeof(read_buf));
-}
-
-static void test_zero_copy(int short_reply)
-{
-        static const char fh[] = "testfh00";
-        static const char payload[] = "hello world!";
+        static const uint32_t reply[] = { 1, 7 }; /* invalid reply_stat */
         struct sockaddr_in from;
         socklen_t fromlen;
         struct rpc_context *rpc;
         uint16_t port;
-        uint32_t xid, count = short_reply ? 20 : 12;
-        READ3args args;
-        unsigned char reply[44 + sizeof(payload)];
-        unsigned char *p = reply;
+        uint32_t xid;
         int server = make_server(&port);
 
-        reset_read();
-        rpc = setup_rpc(port, 0, 0);
-        memset(&args, 0, sizeof(args));
-        args.file.data.data_len = sizeof(fh) - 1;
-        args.file.data.data_val = (char *)fh;
-        args.count = count;
-        CHECK(rpc_nfs3_read_task(rpc, read_cb, read_buf, count, &args,
-                                 NULL) != NULL);
-
+        reset_null_counts();
+        rpc = setup_rpc(port, 1, 1);
+        cb_cancel_pdu = rpc_null_task(rpc, NFS_PROGRAM, NFS_V3, null_cb,
+                                      (void *)1);
+        CHECK(cb_cancel_pdu != NULL);
         xid = recv_request(server, &from, &fromlen);
-        p = put32(p, xid);
-        p = put32(p, 1);          /* REPLY */
-        p = put32(p, 0);          /* MSG_ACCEPTED */
-        p = put32(p, 0);          /* AUTH_NONE */
-        p = put32(p, 0);          /* verifier length */
-        p = put32(p, 0);          /* SUCCESS */
-        p = put32(p, NFS3_OK);    /* READ3res.status */
-        p = put32(p, 0);          /* no post-op attributes */
-        p = put32(p, count);      /* READ3res count */
-        p = put32(p, 1);          /* eof */
-        p = put32(p, count);      /* data length */
-        memcpy(p, payload, sizeof(payload) - 1);
-        CHECK(sendto(server, reply, sizeof(reply), 0,
-                     (struct sockaddr *)&from, fromlen) ==
-              (ssize_t)sizeof(reply));
-
+        send_words(server, &from, fromlen, xid, reply, 2);
         CHECK(rpc_service(rpc, POLLIN) == 0);
-        CHECK(read_calls == 1);
+        CHECK(cb_cancel_ret == 0);
+        CHECK(null_error[1] == 1 && null_calls[1] == 1);
         CHECK(rpc->pdu == NULL);
-        if (short_reply) {
-                CHECK(read_status == RPC_STATUS_ERROR);
-                CHECK(read_error != NULL &&
-                      strstr(read_error, "shorter") != NULL);
-                CHECK(read_buf[0] == 0);
-        } else {
-                CHECK(read_status == RPC_STATUS_SUCCESS);
-                CHECK(read_res_status == NFS3_OK);
-                CHECK(read_count == 12 && read_len == 12 && read_eof == 1);
-                CHECK(memcmp(read_buf, payload, sizeof(payload) - 1) == 0);
-        }
         rpc_destroy_context(rpc);
-        CHECK(read_calls == 1);
+        CHECK(null_calls[1] == 1);
+        close(server);
+}
+
+static void test_read_refused(void)
+{
+        struct rpc_context *rpc;
+        struct iovec iov;
+        COMPOUND4args args4;
+        READ3args args;
+        char buf[16];
+        uint16_t port;
+        int server = make_server(&port);
+
+        rpc = setup_rpc(port, 0, 0);
+        iov.iov_base = buf;
+        iov.iov_len = sizeof(buf);
+        memset(&args, 0, sizeof(args));
+        memset(&args4, 0, sizeof(args4));
+        args.count = sizeof(buf);
+        CHECK(rpc_nfs3_readv_task(rpc, null_cb, &iov, 1, &args,
+                                  (void *)1) == NULL);
+        CHECK(rpc_nfs4_readv_task(rpc, null_cb, &iov, 1, &args4,
+                                  (void *)1) == NULL);
+        rpc_destroy_context(rpc);
         close(server);
 }
 
@@ -351,9 +306,9 @@ int main(void)
         test_unicast();
         test_broadcast_chain();
         test_broadcast_cancel_in_callback();
-        test_zero_copy(0);
-        test_zero_copy(1);
-        puts("PASS: UDP reply completion, broadcast queue and zero-copy READ");
+        test_broadcast_cancel_on_bad_reply();
+        test_read_refused();
+        puts("PASS: UDP reply completion and broadcast queue");
         return 0;
 }
 #endif

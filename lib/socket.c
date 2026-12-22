@@ -820,14 +820,7 @@ void rpc_finished_pdu(struct rpc_context *rpc)
                         return;
                 }
 #endif
-                /*
-                 * A broadcast PDU stays in waitpdu so that replies from
-                 * other servers can still be matched against it, but this
-                 * pointer tracks the PDU currently being processed and must
-                 * always be cleared. Leaving it set made destroy free a
-                 * completed unicast PDU twice (callback included) and made
-                 * it free a broadcast PDU that was still linked in waitpdu.
-                 */
+                /* A broadcast PDU stays queued for replies from other servers. */
                 if (rpc->is_udp == 0 || rpc->is_broadcast == 0) {
                         rpc_free_pdu(rpc, rpc->pdu);
                 }
@@ -843,63 +836,6 @@ void rpc_finished_pdu(struct rpc_context *rpc)
 #define ZCRP 1024
 
 #define MAX_UDP_SIZE 65536
-/*
- * A zero-copy READ reply that arrives in a single UDP datagram has its
- * payload in the datagram itself rather than following on the stream. Copy
- * it into the caller's vectors here while the datagram is still alive, the
- * same way READ_PAYLOAD does for TCP.
- */
-static void
-rpc_udp_copy_zero_copy(struct rpc_context *rpc, char *buf, uint32_t buf_size)
-{
-        struct rpc_pdu *pdu = rpc->pdu;
-        uint32_t pos;
-        int count;
-
-        if (pdu == NULL || !pdu->free_zdr) {
-                return;
-        }
-
-        if (rpc->program == NFS_PROGRAM && rpc->version == NFS_V3) {
-                const READ3res *res = (const READ3res *)(void *)pdu->zdr_decode_buf;
-                if (res->status != NFS3_OK) {
-                        return;
-                }
-        }
-        if (rpc->program == NFS4_PROGRAM && rpc->version == NFS_V4) {
-                const COMPOUND4res *res = (const COMPOUND4res *)(void *)pdu->zdr_decode_buf;
-                if (res->status != NFS4_OK) {
-                        return;
-                }
-        }
-
-        if (!zdr_uint32_t(&pdu->zdr, &pdu->read_count)) {
-                pdu->zero_copy_error = "Failed to decode READ result length";
-                return;
-        }
-
-        pos = zdr_getpos(&pdu->zdr);
-        count = pos <= buf_size ? (int)(buf_size - pos) : 0;
-        if (pdu->read_count > pdu->requested_read_count) {
-                pdu->read_count = pdu->requested_read_count;
-        }
-        if ((uint32_t)count > pdu->read_count) {
-                count = pdu->read_count;
-        }
-        if (pdu->in.remaining_size > pdu->read_count) {
-                rpc_shrink_cursor(rpc, &pdu->in, pdu->read_count);
-                assert(pdu->in.remaining_size == pdu->read_count);
-        }
-        if (pdu->in.remaining_size < (size_t)count) {
-                count = pdu->in.remaining_size;
-        }
-        if ((uint32_t)count < pdu->read_count) {
-                pdu->zero_copy_error = "READ reply is shorter than its declared data length";
-                return;
-        }
-        rpc_memcpy_cursor(rpc, &pdu->in, &buf[pos], count);
-}
-
 static int
 rpc_read_from_socket(struct rpc_context *rpc)
 {
@@ -1004,7 +940,6 @@ rpc_read_from_socket(struct rpc_context *rpc)
 			return -1;
 		}
 		if (rpc->pdu) {
-			rpc_udp_copy_zero_copy(rpc, buf, (uint32_t)count);
 			rpc_finished_pdu(rpc);
 		}
 		free(buf);

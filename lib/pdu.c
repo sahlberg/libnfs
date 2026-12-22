@@ -1106,11 +1106,9 @@ static int rpc_process_reply(struct rpc_context *rpc, ZDR *zdr)
 	if (zdr_replymsg(rpc, zdr, &msg) == 0) {
 		rpc_set_error(rpc, "zdr_replymsg failed in rpc_process_reply: "
 			      "%s", rpc_get_error(rpc));
+		pdu->zdr_decode_buf = NULL;
 		pdu->cb(rpc, RPC_STATUS_ERROR, "Message rejected by server",
 			pdu->private_data);
-		if (pdu->zdr_decode_buf != NULL) {
-			pdu->zdr_decode_buf = NULL;
-		}
 		return 0;
 	}
 	if (msg.body.rbody.stat != MSG_ACCEPTED) {
@@ -1681,10 +1679,6 @@ static struct rpc_pdu *rpc_find_pdu_in(struct rpc_context *rpc, uint32_t xid,
                 }
         }
 #endif
-        /*
-         * A broadcast PDU is left on the queue so further replies can match
-         * it; keep its next pointer for the queue link.
-         */
         if (pdu && !left_linked) {
                 pdu->next = NULL;
         }
@@ -1703,10 +1697,7 @@ struct rpc_pdu *rpc_find_pdu(struct rpc_context *rpc, uint32_t xid)
         return rpc_find_pdu_in(rpc, xid, 0, 0, 0);
 }
 
-/*
- * UDP read path: broadcast PDUs stay queued so replies from more than one
- * server can be delivered through the same PDU.
- */
+/* Broadcast PDUs stay queued, more than one server can reply. */
 struct rpc_pdu *rpc_find_pdu_keep_broadcast(struct rpc_context *rpc,
                                             uint32_t xid)
 {
@@ -1732,11 +1723,7 @@ int rpc_cancel_sent_pdu(struct rpc_context *rpc, uint32_t xid)
 
         pdu = rpc_find_pdu_in(rpc, xid, 1, 0, 0);
         if (pdu) {
-                /*
-                 * A broadcast PDU is still on a queue when its callback runs.
-                 * If the callback cancels it, rpc->pdu must not be left
-                 * pointing at the freed PDU.
-                 */
+                /* A broadcast PDU can be cancelled from its own callback. */
                 if (rpc->pdu == pdu) {
                         rpc->pdu = NULL;
                 }

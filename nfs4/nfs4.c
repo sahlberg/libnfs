@@ -1395,11 +1395,8 @@ struct rpc_pdu *rpc_nfs4_readv_task(struct rpc_context *rpc, rpc_cb cb,
 		return NULL;
         }
 
-        /*
-         * It's disallowed since it's not tested. It may work.
-         */
-        if (iovcnt > 1 && rpc->is_udp) {
-		rpc_set_error(rpc, "Invalid arguments: Vectored read not supported for UDP transport");
+        if (rpc->is_udp) {
+		rpc_set_error(rpc, "Invalid arguments: READ not supported for UDP transport");
 		return NULL;
         }
 
