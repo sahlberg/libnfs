@@ -309,6 +309,8 @@ slot_release(struct rpc_rdma_slot *slot)
         }
         free(slot->big_reply);
         slot->big_reply = NULL;
+        /* A call that offers no reply chunk must not inherit the last size */
+        slot->reply_size = 0;
         free(slot->flat_call);
         slot->flat_call = NULL;
         if (slot->pdu) {
