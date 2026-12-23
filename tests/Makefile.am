@@ -60,6 +60,8 @@ check-local: prog_zdr_bytes_zero$(EXEEXT) prog_zdr_maxsize$(EXEEXT) \
 
 check_PROGRAMS += prog_service_error
 TESTS += prog_service_error
+check_PROGRAMS += prog_sem_eintr
+TESTS += prog_sem_eintr
 
 check_PROGRAMS += prog_server_reply
 TESTS += prog_server_reply
