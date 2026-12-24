@@ -88,3 +88,7 @@ TESTS += prog_nfs4_seq_refused
 
 check_PROGRAMS += prog_udp_reply
 TESTS += prog_udp_reply
+
+check_PROGRAMS += prog_nfs3_readdir_lookup
+TESTS += prog_nfs3_readdir_lookup
+prog_nfs3_readdir_lookup_CPPFLAGS = $(AM_CPPFLAGS) -I$(srcdir)/../mount -I$(srcdir)/../portmap
