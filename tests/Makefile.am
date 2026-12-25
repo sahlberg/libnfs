@@ -52,6 +52,9 @@ noinst_PROGRAMS += prog_zdr_bytes_zero
 check-local: prog_zdr_bytes_zero$(EXEEXT)
 	./prog_zdr_bytes_zero$(EXEEXT)
 
+check_PROGRAMS += prog_sem_eintr
+TESTS += prog_sem_eintr
+
 check_PROGRAMS += prog_nfs3_read_reply
 TESTS += prog_nfs3_read_reply
 
