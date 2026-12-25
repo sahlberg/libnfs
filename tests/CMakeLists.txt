@@ -90,6 +90,11 @@ add_executable(prog_service_error prog_service_error.c)
 target_link_libraries(prog_service_error nfs)
 add_test(NAME prog_service_error COMMAND prog_service_error)
 
+add_executable(prog_sem_eintr prog_sem_eintr.c)
+target_link_libraries(prog_sem_eintr nfs)
+add_test(NAME prog_sem_eintr COMMAND prog_sem_eintr)
+set_tests_properties(prog_sem_eintr PROPERTIES SKIP_RETURN_CODE 77)
+
 add_executable(prog_server_reply prog_server_reply.c)
 target_link_libraries(prog_server_reply nfs)
 add_test(NAME prog_server_reply COMMAND prog_server_reply)
