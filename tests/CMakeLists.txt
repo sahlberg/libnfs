@@ -52,6 +52,11 @@ foreach(TEST ${TESTS})
            WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 endforeach()
 
+add_executable(prog_sem_eintr prog_sem_eintr.c)
+target_link_libraries(prog_sem_eintr nfs)
+add_test(NAME prog_sem_eintr COMMAND prog_sem_eintr)
+set_tests_properties(prog_sem_eintr PROPERTIES SKIP_RETURN_CODE 77)
+
 add_executable(prog_nfs3_read_reply prog_nfs3_read_reply.c)
 target_link_libraries(prog_nfs3_read_reply nfs)
 add_test(NAME prog_nfs3_read_reply COMMAND prog_nfs3_read_reply)

@@ -457,7 +457,14 @@ int nfs_mt_sem_post(libnfs_sem_t *sem)
 
 int nfs_mt_sem_wait(libnfs_sem_t *sem)
 {
-        return sem_wait(sem);
+        int ret;
+
+        /* A signal handler must not look like a successful wait */
+        do {
+                ret = sem_wait(sem);
+        } while (ret == -1 && errno == EINTR);
+
+        return ret;
 }
 #endif
 
