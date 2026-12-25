@@ -2719,6 +2719,7 @@ nfs3_opendir_3_cb(struct rpc_context *rpc, int status, void *command_data,
 	}
 }
 
+/* Returns how many LOOKUPs are in flight, or -1 if out of memory. */
 static int
 lookup_missing_attributes(struct nfs_context *nfs,
                           struct nfsdir *nfsdir,
@@ -2726,6 +2727,7 @@ lookup_missing_attributes(struct nfs_context *nfs,
 {
 	struct rdpe_cb_data *rdpe_cb_data = NULL;
 	struct nfsdirent *nfsdirent;
+	int ret;
 
 	for (nfsdirent = nfsdir->entries;
 	     nfsdirent;
@@ -2743,11 +2745,23 @@ lookup_missing_attributes(struct nfs_context *nfs,
 
 		if (rdpe_cb_data == NULL) {
 			rdpe_cb_data = malloc(sizeof(struct rdpe_cb_data));
+			if (rdpe_cb_data == NULL) {
+				nfs_set_error(nfs, "Out of memory. Failed to "
+					      "allocate READDIR LOOKUP data");
+				return -1;
+			}
 			rdpe_cb_data->getattrcount = 0;
 			rdpe_cb_data->status = RPC_STATUS_SUCCESS;
 			rdpe_cb_data->data = data;
 		}
 		rdpe_lookup_cb_data = malloc(sizeof(struct rdpe_lookup_cb_data));
+		if (rdpe_lookup_cb_data == NULL) {
+			nfs_set_error(nfs, "Out of memory. Failed to "
+				      "allocate READDIR LOOKUP data");
+			/* reported once the commands in flight complete */
+			rdpe_cb_data->status = RPC_STATUS_ERROR;
+			break;
+		}
 		rdpe_lookup_cb_data->rdpe_cb_data = rdpe_cb_data;
 		rdpe_lookup_cb_data->nfsdirent = nfsdirent;
 
@@ -2760,6 +2774,7 @@ lookup_missing_attributes(struct nfs_context *nfs,
                                          rdpe_lookup_cb_data) == NULL) {
 			nfs_set_error(nfs, "RPC error: Failed to send "
 				      "READDIR LOOKUP call");
+			free(rdpe_lookup_cb_data);
 
 			/* if we have already commands in flight, we cant just
 			 * stop, we have to wait for the commands in flight to
@@ -2769,10 +2784,18 @@ lookup_missing_attributes(struct nfs_context *nfs,
 		}
 		rdpe_cb_data->getattrcount++;
 	}
-	if (rdpe_cb_data != NULL) {
-		return rdpe_cb_data->getattrcount;
+	if (rdpe_cb_data == NULL) {
+		return 0;
 	}
-	return 0;
+	ret = rdpe_cb_data->getattrcount;
+	if (ret == 0) {
+		/* No callback is coming that would free this */
+		if (rdpe_cb_data->status != RPC_STATUS_SUCCESS) {
+			ret = -1;
+		}
+		free(rdpe_cb_data);
+	}
+	return ret;
 }
 
 static void
@@ -2785,6 +2808,7 @@ nfs3_opendir_2_cb(struct rpc_context *rpc, int status, void *command_data,
 	struct nfsdir *nfsdir = data->continue_data;
 	struct nfsdirent *nfsdirent;
 	struct entry3 *entry;
+	int ret;
 	/*
 	 * Start from the cookie this reply is answering, so that a reply
 	 * carrying no entries leaves it unchanged and is caught below.
@@ -2893,7 +2917,15 @@ nfs3_opendir_2_cb(struct rpc_context *rpc, int status, void *command_data,
 	/* steal the dirhandle */
 	nfsdir->current = nfsdir->entries;
 
-	if (lookup_missing_attributes(nfs, nfsdir, data) == 0) {
+	ret = lookup_missing_attributes(nfs, nfsdir, data);
+	if (ret < 0) {
+		data->cb(-ENOMEM, nfs, nfs_get_error(nfs), data->private_data);
+		nfs_free_nfsdir(nfsdir);
+		data->continue_data = NULL;
+		free_nfs_cb_data(data);
+		return;
+	}
+	if (ret == 0) {
 		data->cb(0, nfs, nfsdir, data->private_data);
 		data->continue_data = NULL;
 		free_nfs_cb_data(data);
@@ -2910,6 +2942,7 @@ nfs3_opendir_cb(struct rpc_context *rpc, int status, void *command_data,
 	struct nfs_context *nfs = data->nfs;
 	struct nfsdir *nfsdir = data->continue_data;
 	struct entryplus3 *entry;
+	int ret;
 	/*
 	 * Start from the cookie this reply is answering, so that a reply
 	 * carrying no entries leaves it unchanged and is caught below.
@@ -3114,7 +3147,15 @@ nfs3_opendir_cb(struct rpc_context *rpc, int status, void *command_data,
 	/* steal the dirhandle */
 	nfsdir->current = nfsdir->entries;
 
-	if (lookup_missing_attributes(nfs, nfsdir, data) == 0) {
+	ret = lookup_missing_attributes(nfs, nfsdir, data);
+	if (ret < 0) {
+		data->cb(-ENOMEM, nfs, nfs_get_error(nfs), data->private_data);
+		nfs_free_nfsdir(nfsdir);
+		data->continue_data = NULL;
+		free_nfs_cb_data(data);
+		return;
+	}
+	if (ret == 0) {
 		data->cb(0, nfs, nfsdir, data->private_data);
 		/* We can not free data->continue_data here */
 		data->continue_data = NULL;
