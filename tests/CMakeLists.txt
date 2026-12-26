@@ -139,3 +139,8 @@ target_include_directories(prog_nfs3_readdir_lookup PRIVATE ../mount ../portmap)
 target_link_libraries(prog_nfs3_readdir_lookup nfs)
 add_test(NAME prog_nfs3_readdir_lookup COMMAND prog_nfs3_readdir_lookup)
 set_tests_properties(prog_nfs3_readdir_lookup PROPERTIES SKIP_RETURN_CODE 77)
+
+add_executable(prog_readdir_names prog_readdir_names.c)
+target_link_libraries(prog_readdir_names nfs)
+add_test(NAME prog_readdir_names COMMAND prog_readdir_names)
+set_tests_properties(prog_readdir_names PROPERTIES SKIP_RETURN_CODE 77)

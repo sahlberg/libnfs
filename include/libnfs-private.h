@@ -1312,6 +1312,8 @@ int nfs_absolute_link_path(struct nfs_context *nfs, const char *target,
                            size_t target_len, const char *rest,
                            char **path);
 void nfs_free_nfsdir(struct nfsdir *nfsdir);
+int nfs_check_dirent_name(struct nfs_context *nfs, const char *str,
+                          size_t len);
 void nfs_free_nfsfh(struct nfsfh *nfsfh);
 
 void nfs_dircache_add(struct nfs_context *nfs, struct nfsdir *nfsdir);
