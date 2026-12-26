@@ -115,6 +115,21 @@ nfs_free_nfsdir(struct nfsdir *nfsdir)
 	free(nfsdir);
 }
 
+/*
+ * A directory entry is a single path component. Applications append the name
+ * to a path of their own, so a '/' in it could take them out of the directory.
+ */
+int
+nfs_check_dirent_name(struct nfs_context *nfs, const char *str, size_t len)
+{
+	if (len && memchr(str, '/', len)) {
+		nfs_set_error(nfs, "NFS: server returned a directory entry "
+                              "with a '/' in its name");
+		return -1;
+	}
+	return 0;
+}
+
 void
 nfs_dircache_add(struct nfs_context *nfs, struct nfsdir *nfsdir)
 {

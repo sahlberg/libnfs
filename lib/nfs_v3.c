@@ -2839,6 +2839,15 @@ nfs3_opendir_2_cb(struct rpc_context *rpc, int status, void *command_data,
 
 	entry =res->READDIR3res_u.resok.reply.entries;
 	while (entry != NULL) {
+		if (nfs_check_dirent_name(nfs, entry->name,
+                                          strlen(entry->name)) < 0) {
+			data->cb(-EIO, nfs, nfs_get_error(nfs),
+                                 data->private_data);
+			nfs_free_nfsdir(nfsdir);
+			data->continue_data = NULL;
+			free_nfs_cb_data(data);
+			return;
+		}
 		nfsdirent = calloc(1, sizeof(struct nfsdirent));
 		if (nfsdirent == NULL) {
 			data->cb(-ENOMEM, nfs, "Failed to allocate dirent",
@@ -3002,6 +3011,15 @@ nfs3_opendir_cb(struct rpc_context *rpc, int status, void *command_data,
 
                 memset(&attr, 0, sizeof(attr));
 
+		if (nfs_check_dirent_name(nfs, entry->name,
+                                          strlen(entry->name)) < 0) {
+			data->cb(-EIO, nfs, nfs_get_error(nfs),
+                                 data->private_data);
+			nfs_free_nfsdir(nfsdir);
+			data->continue_data = NULL;
+			free_nfs_cb_data(data);
+			return;
+		}
 		nfsdirent = calloc(1, sizeof(struct nfsdirent));
 		if (nfsdirent == NULL) {
 			data->cb(-ENOMEM, nfs, "Failed to allocate dirent",

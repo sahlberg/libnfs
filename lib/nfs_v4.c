@@ -4998,6 +4998,13 @@ nfs4_parse_readdir(struct nfs_context *nfs, struct nfs4_cb_data *data,
 
                 memcpy(data->filler.blob2.val, &e->cookie, sizeof(uint64_t));
 
+                if (nfs_check_dirent_name(nfs, e->name.utf8string_val,
+                                          e->name.utf8string_len) < 0) {
+                        data->cb(-EIO, nfs, nfs_get_error(nfs),
+                                 data->private_data);
+                        free_nfs4_cb_data(data);
+                        return;
+                }
 		nfsdirent = malloc(sizeof(struct nfsdirent));
 		if (nfsdirent == NULL) {
                         nfs_set_error(nfs, "Out of memory.");
