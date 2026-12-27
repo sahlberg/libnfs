@@ -732,6 +732,7 @@ struct rpc_pdu *rpc_nfs3_readdir_task(struct rpc_context *rpc, rpc_cb cb,
 		rpc_free_pdu(rpc, pdu);
 		return NULL;
 	}
+	pdu->max_reply_data = args->count;
 
 	if (rpc_queue_pdu2(rpc, pdu, PDU_Q_PRIO_HI) != 0) {
 		rpc_set_error(rpc, "Out of memory. Failed to queue pdu for NFS3/READDIR call");
@@ -758,6 +759,7 @@ struct rpc_pdu *rpc_nfs3_readdirplus_task(struct rpc_context *rpc, rpc_cb cb,
 		rpc_free_pdu(rpc, pdu);
 		return NULL;
 	}
+	pdu->max_reply_data = args->maxcount;
 
 	if (rpc_queue_pdu2(rpc, pdu, PDU_Q_PRIO_HI) != 0) {
 		rpc_set_error(rpc, "Out of memory. Failed to queue pdu for NFS3/READDIRPLUS call");
