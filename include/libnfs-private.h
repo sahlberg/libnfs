@@ -145,12 +145,6 @@ struct sockaddr_storage {
 #endif
 
 
-struct rpc_fragment {
-	struct rpc_fragment *next;
-	uint32_t size;
-	char *data;
-};
-
 #define RPC_CONTEXT_MAGIC 0xc6e46435
 #define RPC_PARAM_UNDEFINED -1
 
@@ -572,9 +566,10 @@ struct rpc_context {
 	int port;
 
 	/* fragment reassembly */
-	struct rpc_fragment *fragments;
+	char *fragments;
+	uint32_t fragments_alloc;
 	/*
-	 * Bytes queued in fragments[] for the record being reassembled. A
+	 * Bytes stored in fragments[] for the record being reassembled. A
 	 * record may be split into any number of fragments, so the per
 	 * fragment limit alone leaves the total unbounded; this is what the
 	 * whole record is checked against.
