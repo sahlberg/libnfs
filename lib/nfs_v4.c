@@ -2577,7 +2577,10 @@ nfs42_mount_3_cb(struct rpc_context *rpc, int status, void *command_data,
 
         assert(rpc->magic == RPC_CONTEXT_MAGIC);
 
-        if (check_nfs4_error(nfs, status, data, res, "RECLAIM_COMPLETE")) {
+        /* A mount that is tried again joins its client, which sent this */
+        if ((status != RPC_STATUS_SUCCESS ||
+             res->status != NFS4ERR_COMPLETE_ALREADY) &&
+            check_nfs4_error(nfs, status, data, res, "RECLAIM_COMPLETE")) {
                 return;
         }
 
