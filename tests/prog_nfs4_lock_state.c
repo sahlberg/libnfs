@@ -25,6 +25,7 @@ int main(void) { return 77; }
 static int peer, calls, last_status;
 static nfsstat4 answer;         /* what the server says to the next request */
 static uint32_t lock_stateid;   /* seqid of the lock stateid it gave out */
+static uint32_t open_seqid;     /* the next one it takes from the open owner */
 
 static void read_exact(void *buffer, size_t size)
 {
@@ -41,7 +42,13 @@ static void read_exact(void *buffer, size_t size)
 
 static nfsstat4 run_lock(const LOCK4args *arg, LOCK4res *res)
 {
-        if (!arg->locker.new_lock_owner) {
+        if (arg->locker.new_lock_owner) {
+                CHECK(arg->locker.locker4_u.open_owner.open_seqid == open_seqid);
+                /* RFC 7530 9.1.7: this error does not use up the seqid */
+                if (answer != NFS4ERR_BAD_STATEID) {
+                        open_seqid++;
+                }
+        } else {
                 CHECK(arg->locker.locker4_u.lock_owner.lock_stateid.seqid ==
                       lock_stateid);
         }
@@ -101,6 +108,9 @@ static void serve(struct rpc_context *rpc)
                 case OP_LOCKU:
                         res.status = run_unlock(&arg->nfs_argop4_u.oplocku,
                                                 &ops[i].nfs_resop4_u.oplocku);
+                        break;
+                case OP_CLOSE:
+                        CHECK(arg->nfs_argop4_u.opclose.seqid == open_seqid);
                         break;
                 default:
                         CHECK(!"unexpected NFSv4 operation");
@@ -196,6 +206,7 @@ static struct nfs_context *start(struct nfsfh *fh)
         fh->fh.len = 4;
         answer = NFS4_OK;
         lock_stateid = 0;
+        open_seqid = fh->open_seqid = 1;
         return nfs;
 }
 
@@ -223,9 +234,42 @@ static void test_stateid(void)
         puts("PASS: lock stateid");
 }
 
+/*
+ * The first LOCK uses up a seqid of the open owner, also when it is denied.
+ * Sent with an old one, the next LOCK or CLOSE only gets the old reply again.
+ */
+static void test_open_seqid(int use_lockf)
+{
+        struct nfsfh *fh = calloc(1, sizeof(*fh));
+        struct nfs_context *nfs;
+        static const nfsstat4 answers[] = {
+                NFS4ERR_DENIED, NFS4ERR_BAD_STATEID, NFS4ERR_DENIED, NFS4_OK,
+                NFS4_OK,
+        };
+        size_t i;
+
+        CHECK(fh != NULL);
+        nfs = start(fh);
+        fh->fh.val = strdup("file");
+        CHECK(fh->fh.val != NULL);
+        for (i = 0; i < sizeof(answers) / sizeof(answers[0]); i++) {
+                answer = answers[i];
+                CHECK((use_lockf ? do_lockf(nfs, fh, NFS4_F_TLOCK) :
+                       do_fcntl(nfs, fh, F_WRLCK)) ==
+                      (answer ? nfsstat4_to_errno(answer) : 0));
+        }
+        CHECK(open_seqid == 4);
+        CHECK(nfs_close_async(nfs, fh, done_cb, NULL) == 0);
+        CHECK(finish(nfs) == 0);
+        end(nfs);
+        printf("PASS: open seqid, %s\n", use_lockf ? "lockf" : "fcntl");
+}
+
 int main(void)
 {
         test_stateid();
+        test_open_seqid(0);
+        test_open_seqid(1);
         return 0;
 }
 #endif

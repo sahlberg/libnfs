@@ -201,7 +201,10 @@ struct nfs4_cb_data {
 
         /* Used to track open_owner during open() */
         uint32_t open_owner;
-        
+
+        /* The LOCK is sequenced by the open owner, see nfs4_op_lock() */
+        int new_lock_owner;
+
         /* internal callback */
         rpc_cb continue_cb;
 
@@ -1211,9 +1214,10 @@ nfs4_op_putfh(struct nfs_context *nfs, nfs_argop4 *op, struct nfsfh *nfsfh)
 }
 
 static int
-nfs4_op_lock(struct nfs_context *nfs, nfs_argop4 *op, struct nfsfh *fh,
-             nfs_opnum4 cmd, nfs_lock_type4 locktype,
-             int reclaim, uint64_t offset, length4 length)
+nfs4_op_lock(struct nfs_context *nfs, struct nfs4_cb_data *data,
+             nfs_argop4 *op, struct nfsfh *fh, nfs_opnum4 cmd,
+             nfs_lock_type4 locktype, int reclaim, uint64_t offset,
+             length4 length)
 {
         LOCK4args *largs;
         op[0].argop = cmd;
@@ -1234,6 +1238,7 @@ nfs4_op_lock(struct nfs_context *nfs, nfs_argop4 *op, struct nfsfh *fh,
                         fh->lock_seqid;
         } else {
                 largs->locker.new_lock_owner = 1;
+                data->new_lock_owner = 1;
                 largs->locker.locker4_u.open_owner.open_seqid =
                         fh->open_seqid;
                 largs->locker.locker4_u.open_owner.open_stateid.seqid =
@@ -6345,6 +6350,10 @@ nfs4_lockf_cb(struct rpc_context *rpc, int status, void *command_data,
 
         cmd = data->filler.blob1.len;
 
+        if (status == RPC_STATUS_SUCCESS && data->new_lock_owner) {
+                nfs_increment_seqid(fh, res->status);
+        }
+
         if (check_nfs4_error(nfs, status, data, res, "LOCKF")) {
                 return;
         }
@@ -6411,12 +6420,12 @@ nfs4_lockf_async(struct nfs_context *nfs, struct nfsfh *fh,
         i += nfs4_op_putfh(nfs, &op[i], fh);
         switch (cmd) {
         case NFS4_F_LOCK:
-                i += nfs4_op_lock(nfs, &op[i], fh, OP_LOCK, WRITEW_LT,
-                                  0, fh->offset, count);
+                i += nfs4_op_lock(nfs, data, &op[i], fh, OP_LOCK,
+                                  WRITEW_LT, 0, fh->offset, count);
                 break;
         case NFS4_F_TLOCK:
-                i += nfs4_op_lock(nfs, &op[i], fh, OP_LOCK, WRITE_LT,
-                                  0, fh->offset, count);
+                i += nfs4_op_lock(nfs, data, &op[i], fh, OP_LOCK,
+                                  WRITE_LT, 0, fh->offset, count);
                 break;
         case NFS4_F_ULOCK:
                 i += nfs4_op_locku(nfs, &op[i], fh, WRITE_LT,
@@ -6458,6 +6467,10 @@ nfs4_fcntl_cb(struct rpc_context *rpc, int status, void *command_data,
         assert(rpc->magic == RPC_CONTEXT_MAGIC);
 
         cmd = data->filler.blob1.len;
+
+        if (status == RPC_STATUS_SUCCESS && data->new_lock_owner) {
+                nfs_increment_seqid(fh, res->status);
+        }
 
         if (check_nfs4_error(nfs, status, data, res, "FCNTL")) {
                 return;
@@ -6523,13 +6536,13 @@ nfs4_fcntl_async_internal(struct nfs_context *nfs, struct nfsfh *fh,
                 switch (fl->l_type) {
                 case F_RDLCK:
                         lock_type = cmd == NFS4_F_SETLK ? READ_LT : READW_LT;
-                        i += nfs4_op_lock(nfs, &op[i], fh, OP_LOCK, lock_type,
-                                          0, fl->l_start, fl->l_len);
+                        i += nfs4_op_lock(nfs, data, &op[i], fh, OP_LOCK,
+                                          lock_type, 0, fl->l_start, fl->l_len);
                         break;
                 case F_WRLCK:
                         lock_type = cmd == NFS4_F_SETLK ? WRITE_LT : WRITEW_LT;
-                        i += nfs4_op_lock(nfs, &op[i], fh, OP_LOCK, lock_type,
-                                          0, fl->l_start, fl->l_len);
+                        i += nfs4_op_lock(nfs, data, &op[i], fh, OP_LOCK,
+                                          lock_type, 0, fl->l_start, fl->l_len);
                         break;
                 case F_UNLCK:
                         i += nfs4_op_locku(nfs, &op[i], fh, WRITE_LT,
