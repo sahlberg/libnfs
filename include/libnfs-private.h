@@ -1139,6 +1139,7 @@ struct nfs_context_internal {
        int nfsport;
        int mountport;
        int raw_mount_path;
+       int unmounted; /* v4: connected, but the next mount has to reconnect */
        uint32_t readdir_dircount;
        uint32_t readdir_maxcount;
 

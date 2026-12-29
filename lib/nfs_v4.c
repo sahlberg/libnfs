@@ -2431,6 +2431,11 @@ static void
 nfs4_mount_start_getfh(struct nfs_context *nfs, struct nfs4_cb_data *data,
                        void *res)
 {
+        /* Look up the export from the server's root, not an earlier mount's */
+        free(nfs->nfsi->rootfh.val);
+        nfs->nfsi->rootfh.val = NULL;
+        nfs->nfsi->rootfh.len = 0;
+
         data->filler.func = nfs4_populate_getfh;
         data->filler.max_op = 1;
         data->filler.data = calloc(2, sizeof(uint32_t));

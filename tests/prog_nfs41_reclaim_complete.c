@@ -117,7 +117,7 @@ static int serve_one(struct rpc_context *rpc, int fd)
         COMPOUND4res result;
         nfs_resop4 ops[16];
         zdrproc_t reply_proc = (zdrproc_t)zdr_COMPOUND4res;
-        int session_client = -1;
+        int session_client = -1, at_root = 0;
         ZDR in, out;
 
         if (transfer(fd, &marker, 4, 0) < 0) {
@@ -218,12 +218,14 @@ static int serve_one(struct rpc_context *rpc, int fd)
                         break;
                 }
                 case OP_PUTROOTFH:
+                        at_root = 1;
+                        break;
                 case OP_PUTFH:
                         break;
                 case OP_LOOKUP: {
                         component4 *name = &arg->nfs_argop4_u.oplookup.objname;
 
-                        if (name->utf8string_len != 6 ||
+                        if (!at_root || name->utf8string_len != 6 ||
                             memcmp(name->utf8string_val, "export", 6)) {
                                 status = NFS4ERR_NOENT;
                         }
@@ -392,6 +394,26 @@ static int test_retry(int port)
         return first == -ENOENT && second == 0 && counters->rejoined == 1;
 }
 
+/* A context that was unmounted can be mounted again. */
+static int test_remount(int port)
+{
+        struct nfs_context *nfs = new_context(port);
+        int i, failed = 0;
+
+        counters->destroyed = 0;
+        for (i = 0; i < 3; i++) {
+                if (nfs_mount(nfs, "127.0.0.1", "/export") != 0 ||
+                    nfs_umount(nfs) != 0) {
+                        fprintf(stderr, "remount: %s\n", nfs_get_error(nfs));
+                        failed++;
+                }
+        }
+        nfs_destroy_context(nfs);
+        printf("remount: %d of 3 failed, %d clients destroyed\n", failed,
+               counters->destroyed);
+        return failed == 0 && counters->destroyed == 3;
+}
+
 static pid_t server;
 
 /* Do not leave the server behind when a CHECK fails */
@@ -417,6 +439,7 @@ int main(void)
         ok = test_back_to_back(port);
         ok = test_umount(port) && ok;
         ok = test_retry(port) && ok;
+        ok = test_remount(port) && ok;
 
         pid = server;
         server = 0;

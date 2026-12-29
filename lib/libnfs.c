@@ -1495,6 +1495,11 @@ int
 _nfs_mount_async(struct nfs_context *nfs, const char *server,
                 const char *export, nfs_cb cb, void *private_data)
 {
+        if (nfs->nfsi->unmounted) {
+                nfs->nfsi->unmounted = 0;
+                rpc_disconnect(nfs->rpc, "umount");
+        }
+
 	switch (nfs->nfsi->version) {
         case NFS_V3:
                 return nfs3_mount_async(nfs, server, export, cb, private_data);
@@ -1533,10 +1538,12 @@ nfs_umount_async(struct nfs_context *nfs, nfs_cb cb, void *private_data)
                  * server side state that lives on until the lease expires
                  * unless it is released, so give it back here.
                  */
+                nfs->nfsi->unmounted = 1;
                 return nfs42_umount_async(nfs, cb, private_data);
 #endif
         case NFS_V4:
                 /* umount is a no-op in v4 */
+                nfs->nfsi->unmounted = 1;
                 rpc_nfs40_stop_renew(nfs->rpc);
                 (*cb)(0, nfs, NULL, private_data);
                 return 0;
