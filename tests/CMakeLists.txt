@@ -131,6 +131,11 @@ target_link_libraries(prog_nfs4_fcntl_fail nfs)
 add_test(NAME prog_nfs4_fcntl_fail COMMAND prog_nfs4_fcntl_fail)
 set_tests_properties(prog_nfs4_fcntl_fail PROPERTIES SKIP_RETURN_CODE 77)
 
+add_executable(prog_nfs4_lock_state prog_nfs4_lock_state.c)
+target_link_libraries(prog_nfs4_lock_state nfs)
+add_test(NAME prog_nfs4_lock_state COMMAND prog_nfs4_lock_state)
+set_tests_properties(prog_nfs4_lock_state PROPERTIES SKIP_RETURN_CODE 77)
+
 add_executable(prog_tls_reconnect prog_tls_reconnect.c)
 target_link_libraries(prog_tls_reconnect nfs)
 add_test(NAME prog_tls_reconnect COMMAND prog_tls_reconnect)

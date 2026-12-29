@@ -6449,6 +6449,7 @@ nfs4_fcntl_cb(struct rpc_context *rpc, int status, void *command_data,
         struct nfs_context *nfs = data->nfs;
         COMPOUND4res *res = command_data;
         LOCK4resok *lresok = NULL;
+        LOCKU4res *lures = NULL;
         struct nfsfh *fh = data->filler.blob0.val;
         enum nfs4_fcntl_op cmd;
         struct nfs4_flock *fl;
@@ -6486,6 +6487,10 @@ nfs4_fcntl_cb(struct rpc_context *rpc, int status, void *command_data,
                                               "UNLOCK")) < 0) {
                                 return;
                         }
+                        lures = &res->resarray.resarray_val[i].nfs_resop4_u.oplocku;
+                        fh->lock_stateid.seqid = lures->LOCKU4res_u.lock_stateid.seqid;
+                        memcpy(fh->lock_stateid.other,
+                               lures->LOCKU4res_u.lock_stateid.other, 12);
                         break;
                 }
                 break;

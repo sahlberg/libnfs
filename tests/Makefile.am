@@ -89,6 +89,9 @@ TESTS += prog_nfs4_state_loss
 check_PROGRAMS += prog_nfs4_fcntl_fail
 TESTS += prog_nfs4_fcntl_fail
 
+check_PROGRAMS += prog_nfs4_lock_state
+TESTS += prog_nfs4_lock_state
+
 check_PROGRAMS += prog_tls_reconnect
 TESTS += prog_tls_reconnect
 
