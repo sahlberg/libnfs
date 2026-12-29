@@ -374,6 +374,24 @@ static int test_umount(int port)
         return failed == 0 && counters->destroyed == 100;
 }
 
+/* A mount that failed can be tried again, as the client it already is. */
+static int test_retry(int port)
+{
+        struct nfs_context *nfs = new_context(port);
+        int first, second;
+
+        counters->rejoined = 0;
+        first = nfs_mount(nfs, "127.0.0.1", "/missing");
+        second = nfs_mount(nfs, "127.0.0.1", "/export");
+        if (second != 0) {
+                fprintf(stderr, "retry: %s\n", nfs_get_error(nfs));
+        }
+        nfs_destroy_context(nfs);
+        printf("retry: first mount %d, second mount %d, %d joined the "
+               "client of the first\n", first, second, counters->rejoined);
+        return first == -ENOENT && second == 0 && counters->rejoined == 1;
+}
+
 static pid_t server;
 
 /* Do not leave the server behind when a CHECK fails */
@@ -398,6 +416,7 @@ int main(void)
 
         ok = test_back_to_back(port);
         ok = test_umount(port) && ok;
+        ok = test_retry(port) && ok;
 
         pid = server;
         server = 0;
