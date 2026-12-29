@@ -94,6 +94,8 @@ jobs:
         run: docker run --rm --interactive --mount type=bind,source=$(pwd),target=/host ${{ matrix.platform }}/alpine sh -c "apk add cmake samurai gcc libc-dev git && cp -r /host from-host && cd from-host && cmake -B build -G Ninja && ninja --verbose -C build install"
 
   macOS:
+    # Disabled, it often fails because no hosted runner picks it up
+    if: false
     runs-on: macos-latest
 
     steps:
