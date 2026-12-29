@@ -119,3 +119,7 @@ TESTS += prog_nfs4_mount_rejected
 check_PROGRAMS += prog_nfs3_nested_mount
 TESTS += prog_nfs3_nested_mount
 prog_nfs3_nested_mount_CPPFLAGS = $(AM_CPPFLAGS) -I$(srcdir)/../mount
+
+check_PROGRAMS += prog_remount
+TESTS += prog_remount
+prog_remount_CPPFLAGS = $(AM_CPPFLAGS) -I$(srcdir)/../mount -I$(srcdir)/../nfs4 -I$(srcdir)/../portmap
