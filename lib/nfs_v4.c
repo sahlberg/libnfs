@@ -1875,8 +1875,13 @@ nfs4_lookup_path_1_cb(struct rpc_context *rpc, int status, void *command_data,
                 }
                 return;
         }
+        /*
+         * An operation that needs a directory can get NFS4ERR_NOTDIR for a
+         * symlink. That is the only error of the two that READDIR may return.
+         */
         if (res->status != NFS4_OK &&
-            res->status != NFS4ERR_SYMLINK) {
+            res->status != NFS4ERR_SYMLINK &&
+            res->status != NFS4ERR_NOTDIR) {
                 if (nfs->nfsi->version == NFS_V4 &&
                     (res->status == NFS4ERR_STALE_CLIENTID ||
                      res->status == NFS4ERR_EXPIRED))
@@ -1989,6 +1994,18 @@ nfs4_lookup_path_1_cb(struct rpc_context *rpc, int status, void *command_data,
                         }
                         data->link.idx++;
                 }
+        }
+
+        if (!resolve_link && res->status == NFS4ERR_NOTDIR) {
+                nfs_set_error(nfs, "NFS4: (path %s) failed with "
+                              "%s(%d)",
+                              data->path,
+                              nfsstat4_to_str(res->status),
+                              nfsstat4_to_errno(res->status));
+                data->cb(nfsstat4_to_errno(res->status), nfs,
+                         nfs_get_error(nfs), data->private_data);
+                free_nfs4_cb_data(data);
+                return;
         }
 
         if (!resolve_link && i == res->resarray.resarray_len) {
