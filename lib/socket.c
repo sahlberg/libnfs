@@ -340,6 +340,46 @@ rpc_wakeup_service_thread(struct rpc_context *rpc)
 #endif
 }
 
+#ifdef HAVE_MULTITHREADING
+/*
+ * Have the next rpc_service() call cb, for work that replaces the connection
+ * and must not run while the service thread uses it.
+ */
+int
+rpc_call_from_service(struct rpc_context *rpc, rpc_cb cb, void *private_data)
+{
+        int ret = -1;
+
+        nfs_mt_mutex_lock(&rpc->rpc_mutex);
+        if (rpc->service_cb == NULL) {
+                rpc->service_cb = cb;
+                rpc->service_data = private_data;
+                ret = 0;
+        }
+        nfs_mt_mutex_unlock(&rpc->rpc_mutex);
+        rpc_wakeup_service_thread(rpc);
+        return ret;
+}
+
+static int
+rpc_run_service_cb(struct rpc_context *rpc)
+{
+        rpc_cb cb;
+        void *private_data;
+
+        nfs_mt_mutex_lock(&rpc->rpc_mutex);
+        cb = rpc->service_cb;
+        private_data = rpc->service_data;
+        rpc->service_cb = NULL;
+        nfs_mt_mutex_unlock(&rpc->rpc_mutex);
+        if (cb == NULL) {
+                return 0;
+        }
+        cb(rpc, RPC_STATUS_SUCCESS, NULL, private_data);
+        return 1;
+}
+#endif /* HAVE_MULTITHREADING */
+
 /*
  * Does rpc->outqueue have one or more PDUs waiting to be sent out?
  * Takes rpc_mutex, so it must not be called with the mutex already held.
@@ -1969,6 +2009,12 @@ int
 rpc_service(struct rpc_context *rpc, int revents)
 {
 	assert(rpc->magic == RPC_CONTEXT_MAGIC);
+#ifdef HAVE_MULTITHREADING
+	if (rpc->multithreading_enabled && rpc_run_service_cb(rpc)) {
+		/* revents may be for a connection that is gone */
+		return 0;
+	}
+#endif /* HAVE_MULTITHREADING */
 	if (rpc_nfs40_check_state(rpc) < 0)
 		return -1;
 

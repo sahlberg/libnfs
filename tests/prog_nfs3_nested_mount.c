@@ -13,6 +13,7 @@ int main(void) { return 77; }
 #include <arpa/inet.h>
 #include <errno.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -302,6 +303,58 @@ static void run_remount(void)
         printf("PASS: %s\n", sc.name);
 }
 
+#ifdef HAVE_MULTITHREADING
+static void umount_cb(int status, struct nfs_context *nfs, void *data,
+                      void *private_data)
+{
+        (void)nfs;
+        (void)data;
+        *(int *)private_data = status ? status : 1;
+}
+
+/*
+ * With a service thread, an unmount must leave the connection to it. There is
+ * no thread here, so that nothing else can touch the connection.
+ */
+static void run_umount_mt(void)
+{
+        static const struct scenario sc = {"umount from another thread",
+                                           {MNT3_OK, MNT3_OK}, NULL, NULL};
+        struct nfs_context *nfs = nfs_init_context();
+        int port, i, connected, called = 0;
+        pid_t pid;
+
+        CHECK(nfs != NULL, "create NFS context");
+        CHECK(nfs_set_version(nfs, NFS_V3) == 0, "%s", nfs_get_error(nfs));
+        server = start_server(&port, &sc);
+        nfs_set_mountport(nfs, port);
+        nfs_set_nfsport(nfs, port);
+        CHECK(nfs_mount(nfs, "127.0.0.1", "/a") == 0, "%s", nfs_get_error(nfs));
+
+        nfs->rpc->multithreading_enabled = 1;
+        CHECK(nfs_umount_async(nfs, umount_cb, &called) == 0, "%s",
+              nfs_get_error(nfs));
+        connected = nfs->rpc->is_connected;
+        for (i = 0; i < 1000 && !called; i++) {
+                struct pollfd pfd = {nfs_get_fd(nfs), nfs_which_events(nfs), 0};
+
+                CHECK(poll(&pfd, 1, 10) >= 0, "poll: %s", strerror(errno));
+                CHECK(nfs_service(nfs, pfd.revents) == 0, "%s",
+                      nfs_get_error(nfs));
+        }
+        CHECK(called == 1, "the unmount returned %d", called);
+        CHECK(connected, "the caller of the unmount closed the connection");
+        nfs->rpc->multithreading_enabled = 0;
+        nfs_destroy_context(nfs);
+
+        pid = server;
+        server = 0;
+        kill(pid, SIGKILL);
+        waitpid(pid, NULL, 0);
+        printf("PASS: %s\n", sc.name);
+}
+#endif /* HAVE_MULTITHREADING */
+
 int main(void)
 {
         static const struct scenario scenarios[] = {
@@ -320,6 +373,9 @@ int main(void)
                 run(&scenarios[i]);
         }
         run_remount();
+#ifdef HAVE_MULTITHREADING
+        run_umount_mt();
+#endif
         return 0;
 }
 #endif /* WIN32 */

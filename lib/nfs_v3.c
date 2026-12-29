@@ -1249,6 +1249,58 @@ nfs3_umount_1_cb(struct rpc_context *rpc, int status, void *command_data,
 	}
 }
 
+/* Reconnect to mountd. The caller still owns data if this fails. */
+static int
+nfs3_umount_connect(struct nfs_context *nfs, struct nfs_cb_data *data)
+{
+	rpc_disconnect(nfs->rpc, "umount");
+
+        if (nfs->nfsi->mountport) {
+                if (rpc_connect_port_async(nfs->rpc, nfs_get_server(nfs),
+                                           nfs->nfsi->mountport,
+                                           MOUNT_PROGRAM, MOUNT_V3,
+                                           nfs3_umount_1_cb, data) != 0) {
+                        nfs_set_error(nfs, "Failed to start connection. %s",
+                                      rpc_get_error(nfs->rpc));
+                        return -1;
+                }
+                return 0;
+        }
+
+	if (rpc_connect_program_async(nfs->rpc, nfs_get_server(nfs),
+				      MOUNT_PROGRAM, MOUNT_V3,
+				      nfs3_umount_1_cb, data) != 0) {
+		nfs_set_error(nfs, "Failed to start connection. %s",
+                              rpc_get_error(nfs->rpc));
+		return -1;
+	}
+
+	return 0;
+}
+
+#ifdef HAVE_MULTITHREADING
+static void
+nfs3_umount_service_cb(struct rpc_context *rpc, int status, void *command_data,
+                       void *private_data)
+{
+	struct nfs_cb_data *data = private_data;
+	struct nfs_context *nfs = data->nfs;
+
+	assert(rpc->magic == RPC_CONTEXT_MAGIC);
+
+	if (check_nfs3_error(nfs, status, data, command_data)) {
+		free_nfs_cb_data(data);
+		return;
+	}
+
+	if (nfs3_umount_connect(nfs, data) != 0) {
+		/* not -EIO, nfs_umount() takes that as success */
+		data->cb(-EFAULT, nfs, nfs_get_error(nfs), data->private_data);
+		free_nfs_cb_data(data);
+	}
+}
+#endif /* HAVE_MULTITHREADING */
+
 int
 nfs3_umount_async(struct nfs_context *nfs, nfs_cb cb, void *private_data)
 {
@@ -1266,26 +1318,19 @@ nfs3_umount_async(struct nfs_context *nfs, nfs_cb cb, void *private_data)
 	data->cb           = cb;
 	data->private_data = private_data;
 
-	rpc_disconnect(nfs->rpc, "umount");
+#ifdef HAVE_MULTITHREADING
+	if (nfs->rpc->multithreading_enabled) {
+		if (rpc_call_from_service(nfs->rpc, nfs3_umount_service_cb,
+					  data) != 0) {
+			nfs_set_error(nfs, "An unmount is already in progress");
+			free_nfs_cb_data(data);
+			return -1;
+		}
+		return 0;
+	}
+#endif /* HAVE_MULTITHREADING */
 
-        if (nfs->nfsi->mountport) {
-                if (rpc_connect_port_async(nfs->rpc, nfs_get_server(nfs),
-                                           nfs->nfsi->mountport,
-                                           MOUNT_PROGRAM, MOUNT_V3,
-                                           nfs3_umount_1_cb, data) != 0) {
-                        nfs_set_error(nfs, "Failed to start connection. %s",
-                                      rpc_get_error(nfs->rpc));
-                        free_nfs_cb_data(data);
-                        return -1;
-                }
-                return 0;
-        }
-
-	if (rpc_connect_program_async(nfs->rpc, nfs_get_server(nfs),
-				      MOUNT_PROGRAM, MOUNT_V3,
-				      nfs3_umount_1_cb, data) != 0) {
-		nfs_set_error(nfs, "Failed to start connection. %s",
-                              rpc_get_error(nfs->rpc));
+	if (nfs3_umount_connect(nfs, data) != 0) {
 		free_nfs_cb_data(data);
 		return -1;
 	}

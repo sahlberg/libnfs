@@ -664,6 +664,14 @@ void rpc_destroy_context(struct rpc_context *rpc)
 {
 	assert(rpc->magic == RPC_CONTEXT_MAGIC);
 
+#ifdef HAVE_MULTITHREADING
+	if (rpc->service_cb) {
+		rpc_cb cb = rpc->service_cb;
+
+		rpc->service_cb = NULL;
+		cb(rpc, RPC_STATUS_CANCEL, NULL, rpc->service_data);
+	}
+#endif /* HAVE_MULTITHREADING */
 	rpc_nfs40_stop_renew(rpc);
 	rpc_cancel_connect(rpc);
 	rpc_fail_reading_pdu(rpc, RPC_STATUS_CANCEL, NULL);

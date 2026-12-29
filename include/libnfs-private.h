@@ -365,6 +365,11 @@ struct rpc_context {
 	 * wakes on rpc->poll_timeout, so -1 costs latency, never correctness.
 	 */
 	int evfd;
+#ifdef HAVE_MULTITHREADING
+	/* Set by rpc_call_from_service(), protected by rpc_mutex */
+	rpc_cb service_cb;
+	void *service_data;
+#endif /* HAVE_MULTITHREADING */
 	int is_connected;
 	int is_nonblocking;
 
@@ -944,6 +949,10 @@ int rpc_queue_pdu2(struct rpc_context *rpc, struct rpc_pdu *pdu, int prio);
  * have had anyway.
  */
 void rpc_wakeup_service_thread(struct rpc_context *rpc);
+#ifdef HAVE_MULTITHREADING
+int rpc_call_from_service(struct rpc_context *rpc, rpc_cb cb,
+                          void *private_data);
+#endif /* HAVE_MULTITHREADING */
 int rpc_process_pdu(struct rpc_context *rpc, char *buf, int size);
 struct rpc_pdu *rpc_find_pdu(struct rpc_context *rpc, uint32_t xid);
 struct rpc_pdu *rpc_find_pdu_keep_broadcast(struct rpc_context *rpc,
