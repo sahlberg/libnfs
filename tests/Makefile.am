@@ -66,6 +66,10 @@ TESTS += prog_sem_eintr
 check_PROGRAMS += prog_server_reply
 TESTS += prog_server_reply
 
+check_PROGRAMS += prog_fragments
+TESTS += prog_fragments
+prog_fragments_CPPFLAGS = $(AM_CPPFLAGS) -I$(srcdir)/../mount
+
 check_PROGRAMS += prog_nfs3_read_reply
 TESTS += prog_nfs3_read_reply
 
