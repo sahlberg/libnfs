@@ -416,7 +416,7 @@ nfs4_session_destroy(struct rpc_context *rpc)
  */
 static int
 nfs4_session_get_slot(struct rpc_context *rpc, SEQUENCE4args *sargs,
-                      uint32_t *slotid)
+                      uint32_t *slotid, int cachethis)
 {
         uint32_t i = 0, n;
 
@@ -456,7 +456,7 @@ nfs4_session_get_slot(struct rpc_context *rpc, SEQUENCE4args *sargs,
         sargs->sa_sequenceid = rpc->nfs4_slots[i].seqid;
         sargs->sa_slotid = i;
         sargs->sa_highest_slotid = rpc->nfs4_slot_count - 1;
-        sargs->sa_cachethis = 0;
+        sargs->sa_cachethis = cachethis;
         nfs4_session_unlock(rpc);
 
         *slotid = i;
@@ -485,6 +485,144 @@ nfs4_session_put_slot(struct rpc_context *rpc, uint32_t slotid, int rollback)
         nfs4_session_unlock(rpc);
 }
 
+/* Attributes of at most 16 bytes, and the names of the owner and the group. */
+static const uint32_t nfs4_small_attributes[2] = {
+        (1u << FATTR4_TYPE |
+         1u << FATTR4_CHANGE |
+         1u << FATTR4_SIZE |
+         1u << FATTR4_FSID |
+         1u << FATTR4_FILEID),
+        (1u << (FATTR4_MODE - 32) |
+         1u << (FATTR4_NUMLINKS - 32) |
+         1u << (FATTR4_OWNER - 32) |
+         1u << (FATTR4_OWNER_GROUP - 32) |
+         1u << (FATTR4_RAWDEV - 32) |
+         1u << (FATTR4_SPACE_USED - 32) |
+         1u << (FATTR4_TIME_ACCESS - 32) |
+         1u << (FATTR4_TIME_CREATE - 32) |
+         1u << (FATTR4_TIME_METADATA - 32) |
+         1u << (FATTR4_TIME_MODIFY - 32) |
+         1u << (FATTR4_MOUNTED_ON_FILEID - 32))
+};
+
+/* The most the reply to a GETATTR takes, or 0 if it can be large. */
+static uint32_t
+nfs4_max_getattr_reply(const bitmap4 *attrs)
+{
+        uint32_t i, bits, size = 28;
+
+        for (i = 0; i < attrs->bitmap4_len; i++) {
+                bits = attrs->bitmap4_val[i];
+                if (bits & ~(i < 2 ? nfs4_small_attributes[i] : 0)) {
+                        return 0;
+                }
+                for (; bits; bits &= bits - 1) {
+                        size += 16;
+                }
+        }
+        /* A name has up to 128 bytes, after its length. */
+        if (attrs->bitmap4_len > 1) {
+                bits = attrs->bitmap4_val[1];
+                if (bits & (1u << (FATTR4_OWNER - 32))) {
+                        size += 116;
+                }
+                if (bits & (1u << (FATTR4_OWNER_GROUP - 32))) {
+                        size += 116;
+                }
+        }
+        return size;
+}
+
+/*
+ * The most the reply to an operation takes as XDR, with the number of the
+ * operation and its status, or 0 if it can be large.
+ */
+static uint32_t
+nfs4_max_reply(const nfs_argop4 *op)
+{
+        switch (op->argop) {
+        case OP_LOOKUP:
+        case OP_PUTFH:
+        case OP_PUTROOTFH:
+        case OP_SAVEFH:
+                return 8;
+        case OP_ACCESS:
+        case OP_COMMIT:
+                return 16;
+        case OP_CLOSE:
+        case OP_LOCKU:
+        case OP_SETATTR:
+                return 24;
+        case OP_LINK:
+        case OP_REMOVE:
+                return 28;
+        case OP_CREATE:
+        case OP_SEQUENCE:
+                return 44;
+        case OP_RENAME:
+                return 48;
+        case OP_GETFH:
+                return 140;
+        case OP_OPEN:
+                /* With a delegation, and a name of 128 bytes in it. */
+                return 244;
+        case OP_LOCK:
+                /* Denied, with the owner of the other lock. */
+                return 1064;
+        case OP_GETATTR:
+                return nfs4_max_getattr_reply(
+                        &op->nfs_argop4_u.opgetattr.attr_request);
+        default:
+                return 0;
+        }
+}
+
+/*
+ * Whether to ask the server to keep the reply to a COMPOUND, so that it can
+ * answer a retransmission of it. Otherwise it answers that one with
+ * NFS4ERR_RETRY_UNCACHED_REP, and a call whose reply was lost with the
+ * connection fails although it has taken effect.
+ *
+ * This is for the operations that can not simply be sent again. A server
+ * refuses a COMPOUND with NFS4ERR_REP_TOO_BIG_TO_CACHE if its reply is larger
+ * than what it keeps, so the whole reply has to fit.
+ */
+static int
+nfs4_want_cached_reply(struct rpc_context *rpc,
+                       const struct COMPOUND4args *args)
+{
+        /* The RPC header, with a verifier of 400 bytes, and the COMPOUND's. */
+        uint64_t size = 512 + (uint64_t)args->tag.utf8string_len;
+        uint32_t i, max;
+        int want = 0;
+
+        for (i = 0; i < args->argarray.argarray_len; i++) {
+                const nfs_argop4 *op = &args->argarray.argarray_val[i];
+
+                max = nfs4_max_reply(op);
+                if (max == 0) {
+                        return 0;
+                }
+                size += max;
+                switch (op->argop) {
+                case OP_CLOSE:
+                case OP_CREATE:
+                case OP_LINK:
+                case OP_LOCK:
+                case OP_LOCKU:
+                case OP_OPEN:
+                case OP_REMOVE:
+                case OP_RENAME:
+                case OP_SETATTR:
+                        want = 1;
+                        break;
+                default:
+                        break;
+                }
+        }
+        return want && size <= rpc->nfs4_max_cached;
+}
+
 /*
  * Note where the leading SEQUENCE of a COMPOUND is going to land in the
  * encoded buffer, and mark the pdu as needing a slot. Called before the args
@@ -507,6 +645,7 @@ nfs4_pdu_note_sequence(struct rpc_context *rpc, struct rpc_pdu *pdu,
             args->argarray.argarray_val[0].argop != OP_SEQUENCE) {
                 return 0;
         }
+        pdu->nfs4_cachethis = nfs4_want_cached_reply(rpc, args);
 
         /*
          * With Kerberos integrity or privacy the payload is signed or wrapped
@@ -522,7 +661,7 @@ nfs4_pdu_note_sequence(struct rpc_context *rpc, struct rpc_pdu *pdu,
 
                 if (nfs4_session_get_slot(rpc,
                         &args->argarray.argarray_val[0].nfs_argop4_u.opsequence,
-                        &slotid) < 0) {
+                        &slotid, pdu->nfs4_cachethis) < 0) {
                         rpc_set_error(rpc, "NFSv4.2 session has no free slot. "
                                       "All %d are in use by requests that have "
                                       "not completed yet.",
@@ -569,7 +708,8 @@ nfs4_pdu_take_slot(struct rpc_context *rpc, struct rpc_pdu *pdu)
         }
 
         memset(&sargs, 0, sizeof(sargs));
-        if (nfs4_session_get_slot(rpc, &sargs, &slotid) < 0) {
+        if (nfs4_session_get_slot(rpc, &sargs, &slotid,
+                                  pdu->nfs4_cachethis) < 0) {
                 return -1;
         }
 

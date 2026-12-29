@@ -1421,7 +1421,10 @@ nfs42_op_create_session(struct nfs_context *nfs, nfs_argop4 *op,
          */
         csargs->csa_fore_chan_attrs.ca_maxrequestsize = MAX_FRAGMENT_SIZE;
         csargs->csa_fore_chan_attrs.ca_maxresponsesize = NFS_MAX_RECV_XFER_SIZE;
-        /* Room for a SEQUENCE-only reply: the session keepalive. */
+        /*
+         * Room for the replies nfs4_want_cached_reply() asks to keep, and for
+         * a SEQUENCE-only reply: the session keepalive.
+         */
         csargs->csa_fore_chan_attrs.ca_maxresponsesize_cached = 4096;
         csargs->csa_fore_chan_attrs.ca_maxoperations = NFS4_MAX_OPS;
         csargs->csa_fore_chan_attrs.ca_maxrequests = NFS4_MAX_SLOTS;
@@ -2587,6 +2590,8 @@ nfs42_mount_2_cb(struct rpc_context *rpc, int status, void *command_data,
         }
         rpc->nfs4_max_ops = MIN(csresok->csr_fore_chan_attrs.ca_maxoperations,
                                 NFS4_MAX_OPS);
+        rpc->nfs4_max_cached =
+                csresok->csr_fore_chan_attrs.ca_maxresponsesize_cached;
         rpc->nfs4_cb_up = !!(csresok->csr_flags &
                              CREATE_SESSION4_FLAG_CONN_BACK_CHAN);
 
