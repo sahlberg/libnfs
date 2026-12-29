@@ -112,3 +112,6 @@ check_PROGRAMS += prog_nfs4_op_status
 TESTS += prog_nfs4_op_status
 check_PROGRAMS += prog_normalize_path
 TESTS += prog_normalize_path
+
+check_PROGRAMS += prog_nfs4_mount_rejected
+TESTS += prog_nfs4_mount_rejected
