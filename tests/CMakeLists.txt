@@ -149,3 +149,8 @@ add_executable(prog_readdir_names prog_readdir_names.c)
 target_link_libraries(prog_readdir_names nfs)
 add_test(NAME prog_readdir_names COMMAND prog_readdir_names)
 set_tests_properties(prog_readdir_names PROPERTIES SKIP_RETURN_CODE 77)
+
+add_executable(prog_nfs4_op_status prog_nfs4_op_status.c)
+target_link_libraries(prog_nfs4_op_status nfs)
+add_test(NAME prog_nfs4_op_status COMMAND prog_nfs4_op_status)
+set_tests_properties(prog_nfs4_op_status PROPERTIES SKIP_RETURN_CODE 77)

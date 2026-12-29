@@ -102,5 +102,7 @@ prog_nfs3_readdir_lookup_CPPFLAGS = $(AM_CPPFLAGS) -I$(srcdir)/../mount -I$(srcd
 check_PROGRAMS += prog_readdir_names
 TESTS += prog_readdir_names
 
+check_PROGRAMS += prog_nfs4_op_status
+TESTS += prog_nfs4_op_status
 check_PROGRAMS += prog_normalize_path
 TESTS += prog_normalize_path

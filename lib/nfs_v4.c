@@ -445,6 +445,7 @@ static int
 nfs4_find_op(struct nfs_context *nfs, struct nfs4_cb_data *data,
              COMPOUND4res *res, int op, const char *op_name)
 {
+        nfsstat4 op_status;
         int i;
 
         for (i = 0; i < (int)res->resarray.resarray_len; i++) {
@@ -455,6 +456,23 @@ nfs4_find_op(struct nfs_context *nfs, struct nfs4_cb_data *data,
         if (i == res->resarray.resarray_len) {
                 nfs_set_error(nfs, "No %s result.", op_name);
                 data->cb(-EINVAL, nfs, nfs_get_error(nfs), data->private_data);
+                free_nfs4_cb_data(data);
+                return -1;
+        }
+
+        /*
+         * A server can send NFS4_OK for the COMPOUND and still put an error
+         * in this result, and then the union does not hold the resok4 that
+         * the callers read. Every result starts with its nfsstat4, so any
+         * member of the union will do to look at it.
+         */
+        op_status = res->resarray.resarray_val[i].nfs_resop4_u.opaccess.status;
+        if (op_status != NFS4_OK) {
+                nfs_set_error(nfs, "NFS4: %s failed with %s(%d)", op_name,
+                              nfsstat4_to_str(op_status),
+                              nfsstat4_to_errno(op_status));
+                data->cb(nfsstat4_to_errno(op_status), nfs,
+                         nfs_get_error(nfs), data->private_data);
                 free_nfs4_cb_data(data);
                 return -1;
         }
