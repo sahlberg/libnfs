@@ -115,3 +115,7 @@ TESTS += prog_normalize_path
 
 check_PROGRAMS += prog_nfs4_mount_rejected
 TESTS += prog_nfs4_mount_rejected
+
+check_PROGRAMS += prog_nfs3_nested_mount
+TESTS += prog_nfs3_nested_mount
+prog_nfs3_nested_mount_CPPFLAGS = $(AM_CPPFLAGS) -I$(srcdir)/../mount
