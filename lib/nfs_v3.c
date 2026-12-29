@@ -1066,6 +1066,7 @@ nfs3_mount_2_cb(struct rpc_context *rpc, int status, void *command_data,
 	                  res->mountres3_u.mountinfo.fhandle.fhandle3_len)) {
 		return;
 	}
+	free(nfs->nfsi->rootfh.val);
 	nfs->nfsi->rootfh.len = res->mountres3_u.mountinfo.fhandle.fhandle3_len;
 	nfs->nfsi->rootfh.val = malloc(nfs->nfsi->rootfh.len);
 	if (nfs->nfsi->rootfh.val == NULL) {
