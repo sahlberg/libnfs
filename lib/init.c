@@ -622,47 +622,40 @@ void rpc_error_all_pdus(struct rpc_context *rpc, const char *error)
 	rpc_purge_all_pdus(rpc, RPC_STATUS_ERROR, error);
 }
 
-static void rpc_free_fragment(struct rpc_fragment *fragment)
-{
-	if (fragment->data != NULL) {
-		free(fragment->data);
-	}
-	free(fragment);
-}
-
 void rpc_free_all_fragments(struct rpc_context *rpc)
 {
 	assert(rpc->magic == RPC_CONTEXT_MAGIC);
 
-	while (rpc->fragments != NULL) {
-	      struct rpc_fragment *fragment = rpc->fragments;
-
-	      rpc->fragments = fragment->next;
-	      rpc_free_fragment(fragment);
-	}
+	free(rpc->fragments);
+	rpc->fragments = NULL;
+	rpc->fragments_alloc = 0;
 	rpc->fragments_size = 0;
 }
 
+/*
+ * The peer chooses how many fragments a record has, so keep them in one buffer
+ * that doubles when it is full. The caller limits the size of the record.
+ */
 int rpc_add_fragment(struct rpc_context *rpc, char *data, uint32_t size)
 {
-	struct rpc_fragment *fragment;
-
 	assert(rpc->magic == RPC_CONTEXT_MAGIC);
 
-	fragment = malloc(sizeof(struct rpc_fragment));
-	if (fragment == NULL) {
-		return -1;
+	if (size > rpc->fragments_alloc - rpc->fragments_size) {
+		uint32_t alloc = 2 * rpc->fragments_alloc;
+		char *buf;
+
+		if (alloc < rpc->fragments_size + size) {
+			alloc = rpc->fragments_size + size;
+		}
+		buf = realloc(rpc->fragments, alloc);
+		if (buf == NULL) {
+			return -1;
+		}
+		rpc->fragments = buf;
+		rpc->fragments_alloc = alloc;
 	}
 
-	fragment->size = size;
-	fragment->data = malloc(fragment->size);
-	if(fragment->data == NULL) {
-		free(fragment);
-		return -1;
-	}
-
-	memcpy(fragment->data, data, fragment->size);
-	LIBNFS_LIST_ADD_END(&rpc->fragments, fragment);
+	memcpy(rpc->fragments + rpc->fragments_size, data, size);
 	rpc->fragments_size += size;
 	return 0;
 }

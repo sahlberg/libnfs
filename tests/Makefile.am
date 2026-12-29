@@ -20,8 +20,8 @@ noinst_PROGRAMS = prog_access prog_access2 prog_chmod prog_chown \
 EXTRA_PROGRAMS = ld_timeout
 CLEANFILES = ld_timeout.o ld_timeout.so
 
-check_PROGRAMS += prog_reconnect prog_nfs4_delay prog_nfs4_errno prog_nfs40_renew prog_nfs4_backchannel prog_nfs4_deep_path prog_nfs4_setattr_stateid prog_nfs41_reclaim_complete
-TESTS += prog_reconnect prog_nfs4_delay prog_nfs4_errno prog_nfs40_renew prog_nfs4_backchannel prog_nfs4_deep_path prog_nfs4_setattr_stateid prog_nfs41_reclaim_complete
+check_PROGRAMS += prog_reconnect prog_nfs4_delay prog_nfs4_errno prog_nfs40_renew prog_nfs4_backchannel prog_nfs4_deep_path prog_nfs4_link_notdir prog_nfs4_setattr_stateid prog_nfs41_reclaim_complete
+TESTS += prog_reconnect prog_nfs4_delay prog_nfs4_errno prog_nfs40_renew prog_nfs4_backchannel prog_nfs4_deep_path prog_nfs4_link_notdir prog_nfs4_setattr_stateid prog_nfs41_reclaim_complete
 
 ld_timeout_SOURCES = ld_timeout.c
 ld_timeout_CFLAGS = $(AM_CFLAGS) -fPIC
@@ -66,6 +66,10 @@ TESTS += prog_sem_eintr
 check_PROGRAMS += prog_server_reply
 TESTS += prog_server_reply
 
+check_PROGRAMS += prog_fragments
+TESTS += prog_fragments
+prog_fragments_CPPFLAGS = $(AM_CPPFLAGS) -I$(srcdir)/../mount
+
 check_PROGRAMS += prog_nfs3_read_reply
 TESTS += prog_nfs3_read_reply
 
@@ -100,3 +104,5 @@ TESTS += prog_readdir_names
 
 check_PROGRAMS += prog_nfs4_op_status
 TESTS += prog_nfs4_op_status
+check_PROGRAMS += prog_normalize_path
+TESTS += prog_normalize_path

@@ -49,7 +49,7 @@ add_library(ld_timeout SHARED ld_timeout.c)
 set_target_properties(ld_timeout PROPERTIES PREFIX "")
 target_link_libraries(ld_timeout nfs ${DL_LIBRARY})
 
-set(UNIT_TEST_PROGS prog_reconnect prog_nfs4_delay prog_nfs4_errno prog_nfs40_renew prog_nfs4_backchannel prog_nfs4_deep_path prog_nfs4_setattr_stateid prog_nfs41_reclaim_complete)
+set(UNIT_TEST_PROGS prog_reconnect prog_nfs4_delay prog_nfs4_errno prog_nfs40_renew prog_nfs4_backchannel prog_nfs4_deep_path prog_nfs4_link_notdir prog_nfs4_setattr_stateid prog_nfs41_reclaim_complete prog_normalize_path)
 
 foreach(TARGET ${UNIT_TEST_PROGS})
   add_executable(${TARGET} ${TARGET}.c)
@@ -98,6 +98,11 @@ set_tests_properties(prog_sem_eintr PROPERTIES SKIP_RETURN_CODE 77)
 add_executable(prog_server_reply prog_server_reply.c)
 target_link_libraries(prog_server_reply nfs)
 add_test(NAME prog_server_reply COMMAND prog_server_reply)
+
+add_executable(prog_fragments prog_fragments.c)
+target_include_directories(prog_fragments PRIVATE ../mount)
+target_link_libraries(prog_fragments nfs)
+add_test(NAME prog_fragments COMMAND prog_fragments)
 
 add_executable(prog_nfs3_read_reply prog_nfs3_read_reply.c)
 target_link_libraries(prog_nfs3_read_reply nfs)

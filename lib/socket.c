@@ -762,35 +762,21 @@ static int adjust_inbuf(struct rpc_context *rpc, uint32_t pdu_size)
 
 static char *rpc_reassemble_pdu(struct rpc_context *rpc, uint32_t *pdu_size)
 {
-        struct rpc_fragment *fragment;
- 	char *reasbuf = NULL, *ptr;
-        uint32_t size;
+	char *reasbuf;
+	uint32_t size;
 
-        size = rpc->inpos;
-        for (fragment = rpc->fragments; fragment; fragment = fragment->next) {
-                size += fragment->size;
-                if (size < fragment->size) {
-                        rpc_set_error(rpc, "Fragments too large");
-                        rpc_free_all_fragments(rpc);
-                        return NULL;
-                }
-        }
+	size = rpc->fragments_size + rpc->inpos;
+	reasbuf = malloc(size);
+	if (reasbuf == NULL) {
+		rpc_set_error(rpc, "Failed to reassemble PDU");
+		rpc_free_all_fragments(rpc);
+		return NULL;
+	}
+	memcpy(reasbuf, rpc->fragments, rpc->fragments_size);
+	memcpy(reasbuf + rpc->fragments_size, rpc->inbuf, rpc->inpos);
 
-        reasbuf = malloc(size);
-        if (reasbuf == NULL) {
-                rpc_set_error(rpc, "Failed to reassemble PDU");
-                rpc_free_all_fragments(rpc);
-                return NULL;
-        }
-        ptr = reasbuf;
-        for (fragment = rpc->fragments; fragment; fragment = fragment->next) {
-                memcpy(ptr, fragment->data, fragment->size);
-                ptr += fragment->size;
-        }
-        memcpy(ptr, rpc->inbuf, rpc->inpos);
-
-        *pdu_size = size;
-        return reasbuf;
+	*pdu_size = size;
+	return reasbuf;
 }
 
 void rpc_finished_pdu(struct rpc_context *rpc)
