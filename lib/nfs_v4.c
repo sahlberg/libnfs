@@ -6540,7 +6540,6 @@ nfs4_fcntl_async_internal(struct nfs_context *nfs, struct nfsfh *fh,
 
         if (rpc_nfs4_compound_task(nfs->rpc, nfs4_fcntl_cb, &args,
                                    data) == NULL) {
-                free_nfs4_cb_data(data);
                 return -1;
         }
 
@@ -6632,11 +6631,19 @@ nfs4_fcntl_async(struct nfs_context *nfs, struct nfsfh *fh,
                 fl = arg;
                 switch (fl->l_whence) {
                 case SEEK_SET:
-                        return nfs4_fcntl_async_internal(nfs, fh, data);
+                        if (nfs4_fcntl_async_internal(nfs, fh, data)) {
+                                free_nfs4_cb_data(data);
+                                return -1;
+                        }
+                        return 0;
                 case SEEK_CUR:
                         fl->l_whence = SEEK_SET;
                         fl->l_start = fh->offset + fl->l_start;
-                        return nfs4_fcntl_async_internal(nfs, fh, data);
+                        if (nfs4_fcntl_async_internal(nfs, fh, data)) {
+                                free_nfs4_cb_data(data);
+                                return -1;
+                        }
+                        return 0;
                 case SEEK_END:
                         i = nfs4_start_compound(nfs, op);
                         i += nfs4_op_putfh(nfs, &op[i], fh);
