@@ -500,6 +500,8 @@ struct rpc_context {
 	uint32_t nfs4_slot_hint;
 	/* Most operations the server takes in one COMPOUND on this session. */
 	uint32_t nfs4_max_ops;
+	/* Largest reply the server keeps to answer a retransmission with. */
+	uint32_t nfs4_max_cached;
 	/* When the session next needs a SEQUENCE to keep its lease alive. */
 	uint64_t nfs4_renew_due;
 	int nfs4_session_valid;
@@ -847,6 +849,8 @@ rpc_cb cb;
         uint32_t nfs4_needs_slot:1;
         uint32_t nfs4_slot_held:1;
         uint32_t nfs4_slot_sent:1;
+        /* Ask the server to keep the reply, see nfs4_want_cached_reply(). */
+        uint32_t nfs4_cachethis:1;
         uint32_t nfs4_slot;
         uint32_t nfs4_seq_pos;
         /* Only ordinary, replay-safe COMPOUND prefixes are eligible. */
