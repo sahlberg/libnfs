@@ -76,6 +76,7 @@ static int serve_one(struct rpc_context *rpc, int fd, const struct scenario *sc)
         GETATTR3args fh;
         GETATTR3res attr;
         FSINFO3res fsinfo;
+        LOOKUP3res lookup;
         void *result = NULL;
         int accept_stat = SUCCESS;
         ZDR in, out;
@@ -123,6 +124,15 @@ static int serve_one(struct rpc_context *rpc, int fd, const struct scenario *sc)
         } else if (prog == MOUNT_PROGRAM && proc == MOUNT3_EXPORT) {
                 result = &head;
                 reply_proc = (zdrproc_t)zdr_exports;
+        } else if (prog == MOUNT_PROGRAM && proc == MOUNT3_UMNT) {
+                /* void */
+        } else if (prog == NFS_PROGRAM && proc == NFS3_LOOKUP) {
+                /* Anything that is looked up has the file handle "L" */
+                memset(&lookup, 0, sizeof(lookup));
+                lookup.LOOKUP3res_u.resok.object.data.data_len = 1;
+                lookup.LOOKUP3res_u.resok.object.data.data_val = "L";
+                result = &lookup;
+                reply_proc = (zdrproc_t)zdr_LOOKUP3res;
         } else if (prog == NFS_PROGRAM && proc == NFS3_FSINFO) {
                 memset(&fsinfo, 0, sizeof(fsinfo));
                 result = &fsinfo;
@@ -260,6 +270,38 @@ static void run(const struct scenario *sc)
         printf("PASS: %s\n", sc->name);
 }
 
+/* A second mount must not use the nested exports that the first one found. */
+static void run_remount(void)
+{
+        static const struct scenario sc = {"remount", {MNT3_OK, MNT3_OK},
+                                           NULL, NULL};
+        struct nfs_context *nfs = nfs_init_context();
+        struct nfs_stat_64 st;
+        int port;
+        pid_t pid;
+
+        CHECK(nfs != NULL, "create NFS context");
+        CHECK(nfs_set_version(nfs, NFS_V3) == 0, "%s", nfs_get_error(nfs));
+        server = start_server(&port, &sc);
+        nfs_set_mountport(nfs, port);
+        nfs_set_nfsport(nfs, port);
+
+        CHECK(nfs_mount(nfs, "127.0.0.1", "/a") == 0, "%s", nfs_get_error(nfs));
+        CHECK(nfs_stat64(nfs, "/b", &st) == 0 && st.nfs_ino == 'b',
+              "/b is not the nested export");
+        CHECK(nfs_umount(nfs) == 0, "%s", nfs_get_error(nfs));
+        CHECK(nfs_mount(nfs, "127.0.0.1", "/x") == 0, "%s", nfs_get_error(nfs));
+        CHECK(nfs_stat64(nfs, "/b", &st) == 0, "%s", nfs_get_error(nfs));
+        CHECK(st.nfs_ino == 'L', "/b is the export of the first mount");
+        nfs_destroy_context(nfs);
+
+        pid = server;
+        server = 0;
+        kill(pid, SIGKILL);
+        waitpid(pid, NULL, 0);
+        printf("PASS: %s\n", sc.name);
+}
+
 int main(void)
 {
         static const struct scenario scenarios[] = {
@@ -277,6 +319,7 @@ int main(void)
         for (i = 0; i < sizeof(scenarios) / sizeof(scenarios[0]); i++) {
                 run(&scenarios[i]);
         }
+        run_remount();
         return 0;
 }
 #endif /* WIN32 */

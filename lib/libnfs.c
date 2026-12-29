@@ -949,7 +949,7 @@ nfs4_set_verifier(struct nfs_context *nfs, const char *verifier)
 }
 
 void
-nfs_destroy_context(struct nfs_context *nfs)
+nfs_free_nested_mounts(struct nfs_context *nfs)
 {
 	while (nfs->nfsi->nested_mounts) {
 		struct nested_mounts *mnt = nfs->nfsi->nested_mounts;
@@ -959,6 +959,12 @@ nfs_destroy_context(struct nfs_context *nfs)
 		free(mnt->fh.val);
                 free(mnt);
 	}
+}
+
+void
+nfs_destroy_context(struct nfs_context *nfs)
+{
+	nfs_free_nested_mounts(nfs);
 
 	rpc_destroy_context(nfs->rpc);
 	nfs->rpc = NULL;
