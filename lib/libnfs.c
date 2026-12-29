@@ -1175,7 +1175,8 @@ rpc_connect_program_5_cb(struct rpc_context *rpc, int status,
                 if (rpc_null_task_gss(rpc, data->program, data->version,
                                   &gia,
                                   rpc_connect_program_6_cb, data) == NULL) {
-                        data->cb(rpc, RPC_STATUS_ERROR, command_data, data->private_data);
+                        data->cb(rpc, RPC_STATUS_ERROR, rpc_get_error(rpc),
+                                 data->private_data);
                         free_rpc_cb_data(data);
                         return;
                 }
@@ -1218,7 +1219,8 @@ rpc_connect_program_4_cb(struct rpc_context *rpc, int status,
 
 		if (rpc_null_task_authtls(rpc, data->version,
 					  rpc_connect_program_5_cb, data) == NULL) {
-			data->cb(rpc, RPC_STATUS_ERROR, command_data, data->private_data);
+			data->cb(rpc, RPC_STATUS_ERROR, rpc_get_error(rpc),
+				 data->private_data);
 			free_rpc_cb_data(data);
 			return;
 		}
@@ -1226,7 +1228,8 @@ rpc_connect_program_4_cb(struct rpc_context *rpc, int status,
 #endif
         if (rpc_null_task(rpc, data->program, data->version,
                           rpc_connect_program_5_cb, data) == NULL) {
-                data->cb(rpc, RPC_STATUS_ERROR, command_data, data->private_data);
+                data->cb(rpc, RPC_STATUS_ERROR, rpc_get_error(rpc),
+                         data->private_data);
                 free_rpc_cb_data(data);
                 return;
         }

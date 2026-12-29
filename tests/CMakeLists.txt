@@ -164,3 +164,8 @@ add_executable(prog_nfs4_op_status prog_nfs4_op_status.c)
 target_link_libraries(prog_nfs4_op_status nfs)
 add_test(NAME prog_nfs4_op_status COMMAND prog_nfs4_op_status)
 set_tests_properties(prog_nfs4_op_status PROPERTIES SKIP_RETURN_CODE 77)
+
+add_executable(prog_nfs4_mount_rejected prog_nfs4_mount_rejected.c)
+target_link_libraries(prog_nfs4_mount_rejected nfs)
+add_test(NAME prog_nfs4_mount_rejected COMMAND prog_nfs4_mount_rejected)
+set_tests_properties(prog_nfs4_mount_rejected PROPERTIES SKIP_RETURN_CODE 77)

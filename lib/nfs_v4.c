@@ -2532,7 +2532,7 @@ nfs4_mount_1_cb(struct rpc_context *rpc, int status, void *command_data,
 
         assert(rpc->magic == RPC_CONTEXT_MAGIC);
 
-        if (check_nfs4_error(nfs, status, data, NULL, "CONNECT")) {
+        if (check_nfs4_error(nfs, status, data, command_data, "CONNECT")) {
                 return;
         }
 
@@ -2705,7 +2705,7 @@ nfs42_mount_1_cb(struct rpc_context *rpc, int status, void *command_data,
  * Entry point for the 4.2 bootstrap, reached once the socket is connected.
  */
 static void
-nfs42_mount_start(struct rpc_context *rpc, int status, void *command_data _U_,
+nfs42_mount_start(struct rpc_context *rpc, int status, void *command_data,
                   void *private_data)
 {
         struct nfs4_cb_data *data = private_data;
@@ -2716,7 +2716,7 @@ nfs42_mount_start(struct rpc_context *rpc, int status, void *command_data _U_,
 
         assert(rpc->magic == RPC_CONTEXT_MAGIC);
 
-        if (check_nfs4_error(nfs, status, data, NULL, "CONNECT")) {
+        if (check_nfs4_error(nfs, status, data, command_data, "CONNECT")) {
                 return;
         }
 
