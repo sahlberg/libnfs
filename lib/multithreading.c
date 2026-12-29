@@ -70,7 +70,7 @@ static void* nfs_mt_service_thread(void* arg)
 
     nfs->rpc->multithreading_enabled = 1;
 
-    while (nfs->rpc->multithreading_enabled) {
+    while (!nfs->nfsi->service_thread_stop) {
         pfd.fd = nfs_get_fd(nfs);
         pfd.events = nfs_which_events(nfs);
         pfd.revents = 0;
@@ -113,6 +113,7 @@ int nfs_mt_service_thread_start(struct nfs_context* nfs)
 int nfs_mt_service_thread_start_ss(struct nfs_context* nfs, size_t stack_bytes)
 {
     SIZE_T stack = stack_bytes ? (SIZE_T)stack_bytes : (SIZE_T)(1024*1024);
+    nfs->nfsi->service_thread_stop = 0;
     nfs->nfsi->service_thread = CreateThread(NULL, stack, service_thread_init, nfs, 0, NULL);
     if (nfs->nfsi->service_thread == NULL) {
         nfs_set_error(nfs, "Failed to start service thread");
@@ -126,8 +127,9 @@ int nfs_mt_service_thread_start_ss(struct nfs_context* nfs, size_t stack_bytes)
 
 void nfs_mt_service_thread_stop(struct nfs_context* nfs)
 {
-    nfs->rpc->multithreading_enabled = 0;
+    nfs->nfsi->service_thread_stop = 1;
     while (WaitForSingleObject(nfs->nfsi->service_thread, INFINITE) != WAIT_OBJECT_0);
+    nfs->rpc->multithreading_enabled = 0;
 }
 
 int nfs_mt_mutex_init(libnfs_mutex_t* mutex)
@@ -232,7 +234,7 @@ static void *nfs_mt_service_thread(void *arg)
         nfs->rpc->tid = nfs_mt_get_tid();
         nfs->rpc->multithreading_enabled = 1;
 
-        while (nfs->rpc->multithreading_enabled) {
+        while (!nfs->nfsi->service_thread_stop) {
                 nfds = 0;
                 if (evfd != -1) {
                         pfd[nfds].fd = evfd;
@@ -316,6 +318,7 @@ int nfs_mt_service_thread_start_ss(struct nfs_context *nfs, size_t stack_bytes)
                 }
         }
 
+        nfs->nfsi->service_thread_stop = 0;
         ret = pthread_create(&nfs->nfsi->service_thread, &attr,
                              &nfs_mt_service_thread, nfs);
         pthread_attr_destroy(&attr);
@@ -336,10 +339,13 @@ void nfs_mt_service_thread_stop(struct nfs_context *nfs)
         /*
          * Signal the service thread to stop, then poke the wakeup fd so it
          * notices now instead of after its poll timeout.
+         * multithreading_enabled must stay set until it is gone, or it can
+         * skip the unlock of a mutex that it holds.
          */
-        nfs->rpc->multithreading_enabled = 0;
+        nfs->nfsi->service_thread_stop = 1;
         rpc_wakeup_service_thread(nfs->rpc);
         pthread_join(nfs->nfsi->service_thread, NULL);
+        nfs->rpc->multithreading_enabled = 0;
 }
 
 /*

@@ -52,7 +52,7 @@ unsigned int sleep(unsigned int seconds)
 {
         (void)seconds;
         CHECK(background);
-        background_nfs->rpc->multithreading_enabled = 0;
+        background_nfs->nfsi->service_thread_stop = 1;
         CHECK(nfs_mt_sem_post(&completed) == 0);
         return 0;
 }

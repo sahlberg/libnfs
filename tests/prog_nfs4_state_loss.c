@@ -290,7 +290,7 @@ static void background_result(nfsstat4 error)
         CHECK(sync.status < 0 && rpc_queue_length(nfs->rpc) == 0);
 
         /* Release the test's backoff pause while using the normal stop/join. */
-        nfs->rpc->multithreading_enabled = 0;
+        nfs->nfsi->service_thread_stop = 1;
         CHECK(nfs_mt_sem_post(&service_resume) == 0);
         nfs_mt_service_thread_stop(nfs);
         nfs_destroy_context(nfs);

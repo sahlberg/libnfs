@@ -1160,6 +1160,7 @@ struct nfs_context_internal {
        uint32_t open_counter;
 #ifdef HAVE_MULTITHREADING
        libnfs_thread_t service_thread;
+       volatile int service_thread_stop;
        libnfs_mutex_t nfs_mutex;
        libnfs_mutex_t nfs4_open_counter_mutex;
        libnfs_sem_t nfs4_open_call_sem;
