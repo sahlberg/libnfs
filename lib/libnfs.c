@@ -1598,100 +1598,55 @@ nomem:
 int
 nfs_normalize_path(struct nfs_context *nfs, char *path)
 {
-	char *str;
-	size_t len;
+	char *in = path, *out = path;
 
-	/* // -> / */
-	while ((str = strstr(path, "//"))) {
-		while(*str) {
-			*str = *(str + 1);
-			str++;
-		}
-	}
-
-	/* /./ -> / */
-	while ((str = strstr(path, "/./"))) {
-		while(*(str + 1)) {
-			*str = *(str + 2);
-			str++;
-		}
-	}
-
-	/* ^/../ -> error */
-	if (!strncmp(path, "/../", 4)) {
-		nfs_set_error(nfs,
-			"Absolute path starts with '/../' "
-			"during normalization");
-		return -1;
-	}
-
-	/* ^[^/] -> error */
 	if (path[0] != '/') {
 		nfs_set_error(nfs,
 			"Absolute path does not start with '/'");
 		return -1;
 	}
 
-	/* /string/../ -> / */
-	while ((str = strstr(path, "/../"))) {
-		char *tmp;
+	/*
+	 * One pass over the components: the path can come from the target of
+	 * a symlink, so the server chooses how long it is. What is kept never
+	 * gets ahead of what is read.
+	 */
+	while (*in) {
+		size_t len;
 
-		if (!strncmp(path, "/../", 4)) {
-			nfs_set_error(nfs,
-				"Absolute path starts with '/../' "
-				"during normalization");
-			return -1;
+		while (*in == '/') {
+			in++;
 		}
-
-		tmp = str - 1;
-		while (*tmp != '/') {
-			tmp--;
+		len = strcspn(in, "/");
+		if (len == 0) {
+			/* "/" and "/string/../" keep their slash */
+			if (out == path) {
+				*out++ = '/';
+			}
+			break;
 		}
-		str += 3;
-		while((*(tmp++) = *(str++)) != '\0')
-			;
-	}
-
-	/* /$ -> \0 */
-	len = strlen(path);
-	if (len > 1) {
-		if (path[len - 1] == '/') {
-			path[len - 1] = '\0';
-			len--;
+		if (len == 1 && in[0] == '.') {
+			in++;
+			continue;
 		}
-	}
-	if (path[0] == '\0') {
-		nfs_set_error(nfs,
-			"Absolute path became '' "
-			"during normalization");
-		return -1;
-	}
-
-	/* /.$ -> \0 */
-	if (len >= 2) {
-		if (!strcmp(&path[len - 2], "/.")) {
-			path[len - 2] = '\0';
-			len -= 2;
-		}
-	}
-
-	/* ^/..$ -> error */
-	if (!strcmp(path, "/..")) {
-		nfs_set_error(nfs,
-			"Absolute path is '/..' "
-			"during normalization");
-		return -1;
-	}
-
-	/* /string/..$ -> / */
-	if (len >= 3) {
-		if (!strcmp(&path[len - 3], "/..")) {
-			char *tmp = &path[len - 3];
-			while (*--tmp != '/')
+		if (len == 2 && in[0] == '.' && in[1] == '.') {
+			if (out == path) {
+				nfs_set_error(nfs,
+					"Absolute path goes above '/' "
+					"during normalization");
+				return -1;
+			}
+			while (*--out != '/')
 				;
-			*tmp = '\0';
+			in += 2;
+			continue;
 		}
+		*out++ = '/';
+		memmove(out, in, len);
+		out += len;
+		in += len;
 	}
+	*out = '\0';
 
 	return 0;
 }
