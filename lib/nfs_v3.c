@@ -812,7 +812,8 @@ nfs3_mount_4_cb(struct rpc_context *rpc, int status, void *command_data,
 	assert(rpc->magic == RPC_CONTEXT_MAGIC);
 
 	if (status == RPC_STATUS_ERROR) {
-		nfs_set_error(nfs, "MOUNT failed with RPC_STATUS_ERROR");
+		nfs_set_error(nfs, "MOUNT failed with RPC_STATUS_ERROR: %s",
+                              (char *)command_data);
 		md_cb->error = -EFAULT;
 		goto finished;
 	}
@@ -829,13 +830,7 @@ nfs3_mount_4_cb(struct rpc_context *rpc, int status, void *command_data,
 
 	res = command_data;
 	if (res->fhs_status != MNT3_OK) {
-		nfs_set_error(nfs, "RPC error: Mount failed with error "
-                              "%s(%d) %s(%d)",
-                              mountstat3_to_str(res->fhs_status),
-                              res->fhs_status,
-                              strerror(-mountstat3_to_errno(res->fhs_status)),
-                              -mountstat3_to_errno(res->fhs_status));
-		md_cb->error = mountstat3_to_errno(res->fhs_status);
+		/* The server refused this nested export. Mount without it. */
 		goto finished;
 	}
 	if (res->mountres3_u.mountinfo.fhandle.fhandle3_len == 0) {
@@ -885,7 +880,8 @@ finished:
 		return;
 	}
 	if (md_cb->error) {
-		data->cb(md_cb->error, nfs, command_data, data->private_data);
+		data->cb(md_cb->error, nfs, nfs_get_error(nfs),
+                         data->private_data);
 		free(md_cb);
 		free_nfs_cb_data(data);
 		return;
