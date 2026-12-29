@@ -1148,7 +1148,6 @@ struct nfs_context_internal {
        uint64_t clientid;
        verifier4 setclientid_confirm;
        uint32_t open_counter;
-       int has_lock_owner;
 #ifdef HAVE_MULTITHREADING
        libnfs_thread_t service_thread;
        libnfs_mutex_t nfs_mutex;
@@ -1283,6 +1282,7 @@ struct nfsfh {
         /* locking */
         uint32_t open_seqid;
         uint32_t lock_seqid;
+        int has_lock_owner;
         struct stateid lock_stateid;
 };
 

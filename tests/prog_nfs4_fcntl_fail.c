@@ -30,6 +30,7 @@ int main(void) { return 77; }
 #define FILE_SIZE 4096
 
 static int peer, calls, last_status, locks;
+static char long_fh[NFS4_FHSIZE + 1];
 
 static void read_exact(void *buffer, size_t size)
 {
@@ -123,7 +124,8 @@ static void lock_cb(int status, struct nfs_context *nfs, void *data,
         last_status = status;
 }
 
-static int lock(struct nfs_context *nfs, struct nfsfh *fh, int whence)
+static int lock(struct nfs_context *nfs, struct nfsfh *fh, int whence,
+                int fail)
 {
         struct nfs4_flock fl;
         struct pollfd pfd[2];
@@ -138,6 +140,11 @@ static int lock(struct nfs_context *nfs, struct nfsfh *fh, int whence)
         calls = locks = 0;
         if (nfs_fcntl_async(nfs, fh, NFS4_F_SETLK, &fl, lock_cb, &calls)) {
                 return -1;
+        }
+        if (fail) {
+                /* The GETATTR is queued. The LOCK won't encode with this. */
+                fh->fh.val = long_fh;
+                fh->fh.len = sizeof(long_fh);
         }
         for (i = 0; i < 100 && calls == 0; i++) {
                 pfd[0].fd = nfs_get_fd(nfs);
@@ -158,7 +165,6 @@ static int lock(struct nfs_context *nfs, struct nfsfh *fh, int whence)
 int main(void)
 {
         struct nfs_context *nfs = nfs_init_context();
-        char name[NFS4_OPAQUE_LIMIT + 2];
         struct rpc_context *rpc;
         struct nfsfh fh;
         int sv[2];
@@ -177,23 +183,19 @@ int main(void)
         fh.fh.val = "file";
         fh.fh.len = 4;
 
-        /* The first LOCK carries the client name. Too long, it won't encode. */
-        memset(name, 'x', sizeof(name) - 1);
-        name[sizeof(name) - 1] = 0;
-        nfs4_set_client_name(nfs, name);
-
-        CHECK(lock(nfs, &fh, SEEK_END) == 0);
+        CHECK(lock(nfs, &fh, SEEK_END, 1) == 0);
         CHECK(last_status == -ENOMEM);
         CHECK(locks == 0);
 
         /* Without the size to ask for first, the call itself fails. */
-        CHECK(lock(nfs, &fh, SEEK_SET) == -1);
-        CHECK(lock(nfs, &fh, SEEK_CUR) == -1);
+        CHECK(lock(nfs, &fh, SEEK_SET, 0) == -1);
+        CHECK(lock(nfs, &fh, SEEK_CUR, 0) == -1);
         CHECK(calls == 0);
 
         /* The context and the file handle are still usable. */
-        nfs4_set_client_name(nfs, "libnfs");
-        CHECK(lock(nfs, &fh, SEEK_END) == 0);
+        fh.fh.val = "file";
+        fh.fh.len = 4;
+        CHECK(lock(nfs, &fh, SEEK_END, 0) == 0);
         CHECK(last_status == 0);
         CHECK(locks == 1);
 

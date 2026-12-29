@@ -26,6 +26,14 @@ static int peer, calls, last_status;
 static nfsstat4 answer;         /* what the server says to the next request */
 static uint32_t lock_stateid;   /* seqid of the lock stateid it gave out */
 static uint32_t open_seqid;     /* the next one it takes from the open owner */
+static uint32_t lock_owner;     /* the last one it was told */
+static int new_owners;
+
+static void note_owner(const lock_owner4 *owner)
+{
+        CHECK(owner->owner.owner_len == sizeof(lock_owner));
+        memcpy(&lock_owner, owner->owner.owner_val, sizeof(lock_owner));
+}
 
 static void read_exact(void *buffer, size_t size)
 {
@@ -43,6 +51,8 @@ static void read_exact(void *buffer, size_t size)
 static nfsstat4 run_lock(const LOCK4args *arg, LOCK4res *res)
 {
         if (arg->locker.new_lock_owner) {
+                new_owners++;
+                note_owner(&arg->locker.locker4_u.open_owner.lock_owner);
                 CHECK(arg->locker.locker4_u.open_owner.open_seqid == open_seqid);
                 /* RFC 7530 9.1.7: this error does not use up the seqid */
                 if (answer != NFS4ERR_BAD_STATEID) {
@@ -108,6 +118,9 @@ static void serve(struct rpc_context *rpc)
                 case OP_LOCKU:
                         res.status = run_unlock(&arg->nfs_argop4_u.oplocku,
                                                 &ops[i].nfs_resop4_u.oplocku);
+                        break;
+                case OP_LOCKT:
+                        note_owner(&arg->nfs_argop4_u.oplockt.owner);
                         break;
                 case OP_CLOSE:
                         CHECK(arg->nfs_argop4_u.opclose.seqid == open_seqid);
@@ -265,11 +278,44 @@ static void test_open_seqid(int use_lockf)
         printf("PASS: open seqid, %s\n", use_lockf ? "lockf" : "fcntl");
 }
 
+/* Every file handle has to introduce a lock owner of its own. */
+static void test_two_handles(void)
+{
+        struct nfsfh fh, fh2;
+        struct nfs_context *nfs = start(&fh);
+
+        fh2 = fh;
+        fh.open_owner = 7;
+        fh2.open_owner = 8;
+        new_owners = 0;
+
+        CHECK(do_lockf(nfs, &fh, NFS4_F_TLOCK) == 0);
+        CHECK(new_owners == 1 && lock_owner == 7);
+        open_seqid = 1;
+        CHECK(do_fcntl(nfs, &fh2, F_WRLCK) == 0);
+        CHECK(new_owners == 2 && lock_owner == 8);
+
+        /* Both are known now */
+        CHECK(do_fcntl(nfs, &fh2, F_WRLCK) == 0);
+        lock_stateid = fh.lock_stateid.seqid;
+        CHECK(do_fcntl(nfs, &fh, F_WRLCK) == 0);
+        CHECK(new_owners == 2);
+
+        /* A handle doesn't conflict with its own locks */
+        CHECK(do_lockf(nfs, &fh, NFS4_F_TEST) == 0);
+        CHECK(lock_owner == 7);
+        CHECK(do_lockf(nfs, &fh2, NFS4_F_TEST) == 0);
+        CHECK(lock_owner == 8);
+        end(nfs);
+        puts("PASS: two file handles");
+}
+
 int main(void)
 {
         test_stateid();
         test_open_seqid(0);
         test_open_seqid(1);
+        test_two_handles();
         return 0;
 }
 #endif

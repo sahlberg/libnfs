@@ -1213,6 +1213,16 @@ nfs4_op_putfh(struct nfs_context *nfs, nfs_argop4 *op, struct nfsfh *nfsfh)
         return 1;
 }
 
+/* Every file handle is a lock owner, named like the open owner of its OPEN. */
+static void
+nfs4_set_lock_owner(struct nfs_context *nfs, lock_owner4 *owner,
+                    struct nfsfh *fh)
+{
+        owner->clientid = nfs->nfsi->clientid;
+        owner->owner.owner_len = sizeof(fh->open_owner);
+        owner->owner.owner_val = (char *)&fh->open_owner;
+}
+
 static int
 nfs4_op_lock(struct nfs_context *nfs, struct nfs4_cb_data *data,
              nfs_argop4 *op, struct nfsfh *fh, nfs_opnum4 cmd,
@@ -1228,7 +1238,7 @@ nfs4_op_lock(struct nfs_context *nfs, struct nfs4_cb_data *data,
         largs->offset   = offset;
         largs->length   = length;
 
-        if (nfs->nfsi->has_lock_owner) {
+        if (fh->has_lock_owner) {
                 largs->locker.new_lock_owner = 0;
                 largs->locker.locker4_u.lock_owner.lock_stateid.seqid =
                         fh->lock_stateid.seqid;
@@ -1245,12 +1255,8 @@ nfs4_op_lock(struct nfs_context *nfs, struct nfs4_cb_data *data,
                         fh->stateid.seqid;
                 memcpy(largs->locker.locker4_u.open_owner.open_stateid.other,
                        fh->stateid.other, 12);
-                largs->locker.locker4_u.open_owner.lock_owner.clientid =
-                        nfs->nfsi->clientid;
-                largs->locker.locker4_u.open_owner.lock_owner.owner.owner_len =
-                        strlen(nfs->nfsi->client_name);
-                largs->locker.locker4_u.open_owner.lock_owner.owner.owner_val =
-                        nfs->nfsi->client_name;
+                nfs4_set_lock_owner(nfs,
+                        &largs->locker.locker4_u.open_owner.lock_owner, fh);
                 largs->locker.locker4_u.open_owner.lock_seqid =
                         fh->lock_seqid;
         }
@@ -1292,9 +1298,7 @@ nfs4_op_lockt(struct nfs_context *nfs, nfs_argop4 *op, struct nfsfh *fh,
         ltargs->offset   = offset;
         ltargs->length   = length;
 
-        ltargs->owner.clientid = nfs->nfsi->clientid;
-        ltargs->owner.owner.owner_len = strlen(nfs->nfsi->client_name);
-        ltargs->owner.owner.owner_val = nfs->nfsi->client_name;
+        nfs4_set_lock_owner(nfs, &ltargs->owner, fh);
 
         return 1;
 }
@@ -6366,7 +6370,7 @@ nfs4_lockf_cb(struct rpc_context *rpc, int status, void *command_data,
                 }
 
                 lresok = &res->resarray.resarray_val[i].nfs_resop4_u.oplock.LOCK4res_u.resok4;
-                nfs->nfsi->has_lock_owner = 1;
+                fh->has_lock_owner = 1;
                 fh->lock_stateid.seqid = lresok->lock_stateid.seqid;
                 memcpy(fh->lock_stateid.other, lresok->lock_stateid.other, 12);
                 break;
@@ -6490,7 +6494,7 @@ nfs4_fcntl_cb(struct rpc_context *rpc, int status, void *command_data,
                         }
 
                         lresok = &res->resarray.resarray_val[i].nfs_resop4_u.oplock.LOCK4res_u.resok4;
-                        nfs->nfsi->has_lock_owner = 1;
+                        fh->has_lock_owner = 1;
                         fh->lock_stateid.seqid = lresok->lock_stateid.seqid;
                         memcpy(fh->lock_stateid.other,
                                lresok->lock_stateid.other, 12);

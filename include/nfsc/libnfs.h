@@ -1254,6 +1254,10 @@ enum nfs4_lock_op {
         NFS4_F_ULOCK = 2,
         NFS4_F_TEST  = 3,
 };
+/*
+ * Locks belong to the nfsfh they were taken through, for nfs_lockf() and
+ * nfs_fcntl() alike. Two nfsfh for the same file can conflict with each other.
+ */
 EXTERN int nfs_lockf_async(struct nfs_context *nfs, struct nfsfh *nfsfh,
                            enum nfs4_lock_op op, uint64_t count,
                            nfs_cb cb, void *private_data);
