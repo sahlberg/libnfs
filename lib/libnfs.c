@@ -1297,7 +1297,7 @@ rpc_connect_program_3_cb(struct rpc_context *rpc, int status,
         rpc->version = data->version;
 
         if (rpc_connect_port_internal(rpc, rpc_port, data)) {
-		data->cb(rpc, RPC_STATUS_ERROR, command_data,
+		data->cb(rpc, RPC_STATUS_ERROR, rpc_get_error(rpc),
                          data->private_data);
 		free_rpc_cb_data(data);
                 return;
@@ -1325,7 +1325,8 @@ rpc_connect_program_2_cb(struct rpc_context *rpc, int status,
                                            IPPROTO_TCP,
                                            rpc_connect_program_3_cb,
                                            private_data) == NULL) {
-			data->cb(rpc, RPC_STATUS_ERROR, command_data, data->private_data);
+			data->cb(rpc, RPC_STATUS_ERROR, rpc_get_error(rpc),
+				 data->private_data);
 			free_rpc_cb_data(data);
 			return;
 		}
@@ -1339,7 +1340,8 @@ rpc_connect_program_2_cb(struct rpc_context *rpc, int status,
 		if (rpc_pmap3_getaddr_task(rpc, &map,
                                            rpc_connect_program_3_cb,
                                            private_data) == NULL) {
-			data->cb(rpc, RPC_STATUS_ERROR, command_data, data->private_data);
+			data->cb(rpc, RPC_STATUS_ERROR, rpc_get_error(rpc),
+				 data->private_data);
 			free_rpc_cb_data(data);
 			return;
 		}
@@ -1368,7 +1370,8 @@ rpc_connect_program_1_cb(struct rpc_context *rpc, int status,
 	case AF_INET:
 		if (rpc_pmap2_null_task(rpc, rpc_connect_program_2_cb,
                                          data) == NULL) {
-			data->cb(rpc, RPC_STATUS_ERROR, command_data, data->private_data);
+			data->cb(rpc, RPC_STATUS_ERROR, rpc_get_error(rpc),
+				 data->private_data);
 			free_rpc_cb_data(data);
 			return;
 		}
@@ -1376,7 +1379,8 @@ rpc_connect_program_1_cb(struct rpc_context *rpc, int status,
 	case AF_INET6:
 		if (rpc_pmap3_null_task(rpc, rpc_connect_program_2_cb,
                                         data) == NULL) {
-			data->cb(rpc, RPC_STATUS_ERROR, command_data, data->private_data);
+			data->cb(rpc, RPC_STATUS_ERROR, rpc_get_error(rpc),
+				 data->private_data);
 			free_rpc_cb_data(data);
 			return;
 		}
@@ -3364,7 +3368,8 @@ mount_export_4_cb(struct rpc_context *rpc, int status, void *command_data,
 	}
 
 	if (rpc_mount3_export_task(rpc, mount_export_5_cb, data) == NULL) {
-		data->cb(rpc, -ENOMEM, command_data, data->private_data);
+		data->cb(rpc, -ENOMEM, rpc_get_error(rpc),
+			 data->private_data);
 		free_mount_cb_data(data);
 		return;
 	}
