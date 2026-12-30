@@ -7197,6 +7197,110 @@ nfs4_fset_sec_label_async(struct nfs_context *nfs, struct nfsfh *fh,
 
         return 0;
 }
+
+static void
+nfs4_xfget_sec_label_cb(struct rpc_context *rpc, int status,
+                        void *command_data, void *private_data)
+{
+        struct nfs4_cb_data *data = private_data;
+        struct nfs_context *nfs = data->nfs;
+        COMPOUND4res *res = command_data;
+        struct fattr4 *attrs;
+        const char *buf;
+        char *label;
+        uint32_t len, u;
+        int i;
+
+        assert(rpc->magic == RPC_CONTEXT_MAGIC);
+
+        if (check_nfs4_error(nfs, status, data, res, "GETATTR")) {
+                return;
+        }
+
+        if ((i = nfs4_find_op(nfs, data, res, OP_GETATTR, "GETATTR")) < 0) {
+                return;
+        }
+        attrs = &res->resarray.resarray_val[i].nfs_resop4_u.opgetattr.GETATTR4res_u.resok4.obj_attributes;
+
+        /* A server leaves out the attributes it does not support */
+        if (attrs->attrmask.bitmap4_len < 3 ||
+            !(attrs->attrmask.bitmap4_val[2] &
+              (1 << (FATTR4_SEC_LABEL - 64)))) {
+                nfs_set_error(nfs, "The server has no security label for "
+                              "the file");
+                data->cb(-ENOTSUP, nfs, nfs_get_error(nfs),
+                         data->private_data);
+                free_nfs4_cb_data(data);
+                return;
+        }
+
+        /* The only attribute we asked for: lfs_lfs, lfs_pi, slai_data<> */
+        buf = attrs->attr_vals.attrlist4_val;
+        len = attrs->attr_vals.attrlist4_len;
+        u = 0;
+        if (len >= 12) {
+                memcpy(&u, buf + 8, 4);
+                u = ntohl(u);
+        }
+        if (len < 12 || u > len - 12) {
+                nfs_set_error(nfs, "Invalid sec_label attribute");
+                data->cb(-EINVAL, nfs, nfs_get_error(nfs),
+                         data->private_data);
+                free_nfs4_cb_data(data);
+                return;
+        }
+
+        label = malloc((size_t)u + 1);
+        if (label == NULL) {
+                nfs_set_error(nfs, "Out of memory.");
+                data->cb(-ENOMEM, nfs, nfs_get_error(nfs),
+                         data->private_data);
+                free_nfs4_cb_data(data);
+                return;
+        }
+        memcpy(label, buf + 12, u);
+        label[u] = '\0';
+
+        data->cb(0, nfs, label, data->private_data);
+        free(label);
+        free_nfs4_cb_data(data);
+}
+
+int
+nfs4_xfget_sec_label_async(struct nfs_context *nfs, struct nfsfh *fh,
+                           nfs_cb cb, void *private_data)
+{
+        static uint32_t mask[3] = {0, 0, 1 << (FATTR4_SEC_LABEL - 64)};
+        COMPOUND4args args;
+        nfs_argop4 op[2 + 1];
+        struct nfs4_cb_data *data;
+        int i;
+
+        data = calloc(1, sizeof(*data));
+        if (data == NULL) {
+                nfs_set_error(nfs, "Out of memory.");
+                return -1;
+        }
+        data->nfs          = nfs;
+        data->cb           = cb;
+        data->private_data = private_data;
+
+        i = nfs4_start_compound(nfs, op);
+        i += nfs4_op_putfh(nfs, &op[i], fh);
+        i += nfs4_op_getattr(nfs, &op[i], mask, 3);
+
+        memset(&args, 0, sizeof(args));
+        args.argarray.argarray_len = i;
+        args.argarray.argarray_val = op;
+
+        if (rpc_nfs4_compound_task(nfs->rpc, nfs4_xfget_sec_label_cb, &args,
+                                   data) == NULL) {
+                free_nfs4_cb_data(data);
+                return -1;
+        }
+
+        return 0;
+}
 #endif /* HAVE_NFS4_2 */
 
 #define CHOWN_BLOB_SIZE 64

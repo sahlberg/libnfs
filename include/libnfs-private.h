@@ -1482,6 +1482,8 @@ int nfs4_fchown_async(struct nfs_context *nfs, struct nfsfh *nfsfh, int uid,
 int nfs4_fset_sec_label_async(struct nfs_context *nfs, struct nfsfh *nfsfh,
                               const char *label, nfs_cb cb,
                               void *private_data);
+int nfs4_xfget_sec_label_async(struct nfs_context *nfs, struct nfsfh *nfsfh,
+                               nfs_cb cb, void *private_data);
 int nfs4_fcntl_async(struct nfs_context *nfs, struct nfsfh *nfsfh,
                      enum nfs4_fcntl_op cmd, void *arg,
                      nfs_cb cb, void *private_data);

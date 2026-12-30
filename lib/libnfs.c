@@ -3239,6 +3239,21 @@ nfs_fset_sec_label_async(struct nfs_context *nfs, struct nfsfh *nfsfh,
 }
 
 int
+nfs4_fget_sec_label_async(struct nfs_context *nfs, struct nfsfh *nfsfh,
+                          nfs_cb cb, void *private_data)
+{
+        if (!nfs_is_v4_2(nfs)) {
+                nfs_set_error(nfs, "%s requires NFSv4.2", __FUNCTION__);
+                return -ENOTSUP;
+        }
+#ifdef HAVE_NFS4_2
+        return nfs4_xfget_sec_label_async(nfs, nfsfh, cb, private_data);
+#else
+        return -ENOTSUP;
+#endif
+}
+
+int
 nfs_chown_async(struct nfs_context *nfs, const char *path, int uid, int gid,
                 nfs_cb cb, void *private_data)
 {

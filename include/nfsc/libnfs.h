@@ -2014,6 +2014,37 @@ EXTERN int nfs_fset_sec_label_async(struct nfs_context *nfs,
 EXTERN int nfs_fset_sec_label(struct nfs_context *nfs, struct nfsfh *nfsfh,
                               const char *label);
 
+/*
+ * Async nfs4_fget_sec_label(<nfsfh>)
+ * Get the NFSv4.2 sec_label attribute of an open file. NFSv4.2 only.
+ *
+ * Function returns
+ *  0 : The command was queued successfully. The callback will be invoked once
+ *      the command completes.
+ * <0 : An error occurred when trying to queue the command.
+ *      The callback will not be invoked.
+ *
+ * When the callback is invoked, status indicates the result:
+ *  0 : Success.
+ *      data is the label, a char *, valid only during the callback.
+ * -ENOTSUP : The server does not have a label for the file.
+ * -errno : An error occurred.
+ *          data is the error string.
+ */
+EXTERN int nfs4_fget_sec_label_async(struct nfs_context *nfs,
+                                     struct nfsfh *nfsfh,
+                                     nfs_cb cb, void *private_data);
+/*
+ * Sync nfs4_fget_sec_label(<nfsfh>)
+ * Function returns
+ *      0 : The operation was successful.
+ * -errno : The command failed.
+ * *label : NULL if the command failed, otherwise the label.
+ *          The caller must free the buffer.
+ */
+EXTERN int nfs4_fget_sec_label(struct nfs_context *nfs, struct nfsfh *nfsfh,
+                               char **label);
+
 
 
 /*

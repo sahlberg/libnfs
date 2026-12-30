@@ -149,6 +149,8 @@ nfs3_getacl_async
 nfs4_set_client_name
 nfs4_set_verifier
 nfs4_acl_free
+nfs4_fget_sec_label
+nfs4_fget_sec_label_async
 nfs4_getacl
 nfs4_getacl_async
 win32_poll
