@@ -405,6 +405,7 @@ struct rpc_context {
 	uint64_t nfs40_clientid;
 	uint64_t nfs40_renew_interval;
 	uint64_t nfs40_renew_due;
+	uint64_t nfs40_lease_start;
 	int nfs40_renew_enabled;
 	int nfs40_renew_pending;
 	uint32_t nfs40_renew_epoch;

@@ -1847,7 +1847,7 @@ void rpc_nfs40_start_renew(struct rpc_context *rpc, uint64_t clientid,
 	nfs40_stop_renew_locked(rpc);
 	rpc->nfs40_clientid = clientid;
 	rpc->nfs40_renew_interval = (uint64_t)lease_seconds * 500;
-	rpc->nfs40_renew_due = rpc_current_time() + rpc->nfs40_renew_interval;
+	rpc->nfs40_renew_due = rpc->nfs40_lease_start + rpc->nfs40_renew_interval;
 	rpc->nfs40_renew_enabled = 1;
 	nfs40_renew_unlock(rpc);
 }
@@ -1892,7 +1892,7 @@ nfs40_renew_cb(struct rpc_context *rpc, int status, void *command_data,
 	now = rpc_current_time();
 	if (res && (res->status == NFS4_OK ||
 	            res->status == NFS4ERR_CB_PATH_DOWN)) {
-		rpc->nfs40_renew_due = now + rpc->nfs40_renew_interval;
+		rpc->nfs40_renew_due = rpc->nfs40_lease_start + rpc->nfs40_renew_interval;
 		rpc->nfs40_renew_backoff = 0;
 		nfs40_renew_unlock(rpc);
 		RPC_LOG(rpc, 2, "NFSv4.0 lease renewed");
@@ -1957,6 +1957,7 @@ rpc_nfs40_maybe_renew(struct rpc_context *rpc)
 	epoch = ++rpc->nfs40_renew_epoch;
 	rpc->nfs40_renew_due = now + rpc->nfs40_renew_interval / 2;
 	rpc->nfs40_renew_pending = 1;
+	rpc->nfs40_lease_start = now;
 	nfs40_renew_unlock(rpc);
 	if (stalled) {
 		RPC_LOG(rpc, 1, "NFSv4.0 RENEW got no reply, sending another");

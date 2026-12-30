@@ -172,6 +172,7 @@ static void test_renewal(void)
 #endif
         CHECK(rpc_nfs40_save_renew_auth(rpc) == 0);
         rpc_set_uid(rpc, 2001);
+        rpc->nfs40_lease_start = rpc_current_time();
         rpc_nfs40_start_renew(rpc, 0x123456789abcdef0ULL, 90);
         CHECK(rpc->nfs40_renew_interval == 45000);
         CHECK(rpc_get_poll_timeout(rpc) > 0);
@@ -224,6 +225,20 @@ static void test_renewal(void)
                         CHECK(rpc->nfs40_renew_due <= now + 1000 * (i + 1));
                 }
                 CHECK(rpc->nfs40_renew_backoff == 2000);
+        }
+        {
+                /* The lease counts from the request, not from a slow reply */
+                uint64_t sent = rpc_current_time() - 40000;
+                rpc->nfs40_lease_start = sent;
+                rpc_nfs40_start_renew(rpc, 1, 90);
+                CHECK(rpc->nfs40_renew_due == sent + 45000);
+                rpc->nfs40_renew_due = rpc_current_time();
+                CHECK(rpc_service(rpc, 0) == 0 && rpc->nfs40_renew_pending);
+                CHECK(rpc->nfs40_lease_start > sent);
+                rpc->nfs40_lease_start = sent;
+                xid = receive_renew(rpc, pair[1], 1, rpc->nfs40_renew_auth);
+                reply_renew(rpc, pair[1], xid, NFS4_OK);
+                CHECK(rpc->nfs40_renew_due == sent + 45000);
         }
         {
                 struct AUTH *saved = rpc->nfs40_renew_auth;
