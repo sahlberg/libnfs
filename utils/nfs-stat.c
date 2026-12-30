@@ -56,13 +56,16 @@ WSADATA wsaData;
 #include "libnfs-raw-mount.h"
 
 int utf8_ids = 0;
+int show_context = 0;
 
 void usage(int status)
 {
-	fprintf(stderr, "Usage: nfs-stat [-?|--help|--usage] [-u|--utf8-ids] <file>\n");
+	fprintf(stderr, "Usage: nfs-stat [-?|--help|--usage] [-u|--utf8-ids] [-Z|--context] <file>\n");
 	fprintf(stderr, "<file> stat an nfs file.\n");
 	fprintf(stderr, "-u|--utf8-ids print the raw NFSv4 owner and group strings\n");
 	fprintf(stderr, "              as sent by the server.\n");
+	fprintf(stderr, "-Z|--context  print the NFSv4.2 security label. This opens the file,\n");
+	fprintf(stderr, "              so it must be a regular file that we can read.\n");
 	exit(status);
 }
 
@@ -167,6 +170,8 @@ int main(int argc, char *argv[])
 	struct nfs_context *nfs;
 	struct nfs_stat_64 st;
 	struct nfs4_stat_64 st4 = { 0 };
+	struct nfsfh *fh;
+	char *label = NULL;
 	const char *file = NULL;
 	int i;
 
@@ -188,6 +193,8 @@ int main(int argc, char *argv[])
 	for (i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "-u") || !strcmp(argv[i], "--utf8-ids")) {
 			utf8_ids++;
+		} else if (!strcmp(argv[i], "-Z") || !strcmp(argv[i], "--context")) {
+			show_context++;
 		} else if (!strcmp(argv[i], "-?") || !strcmp(argv[i], "--help") || !strcmp(argv[i], "--usage")) {
 			usage(0);
 		} else if (argv[i][0] == '-' || file != NULL) {
@@ -232,6 +239,20 @@ int main(int argc, char *argv[])
 		exit(10);
 	}
 
+	if (show_context) {
+		if (nfs_open(nfs, url->file, O_RDONLY, &fh) < 0) {
+			fprintf(stderr, "Failed to open %s : %s\n", url->file,
+				nfs_get_error(nfs));
+			exit(10);
+		}
+		if (nfs4_fget_sec_label(nfs, fh, &label) < 0) {
+			fprintf(stderr, "Failed to get the label of %s : %s\n",
+				url->file, nfs_get_error(nfs));
+			exit(10);
+		}
+		nfs_close(nfs, fh);
+	}
+
 	printf("  File:%s\n", file);
 	printf("  Size: %-16" PRIu64 "Blocks: %-11" PRIu64 " IO Block: %" PRIu64 "  %s\n",
 	       st.nfs_size, st.nfs_blocks, st.nfs_blksize,
@@ -260,10 +281,14 @@ int main(int argc, char *argv[])
 	       (int64_t)st.nfs_gid,
 	       st4.nfs_group ? st4.nfs_group : gid_to_name(st.nfs_gid));
 
+	if (label) {
+		printf("Context: %s\n", label);
+	}
 	printf("Access: %s", ctime( (const time_t *) &st.nfs_atime));
 	printf("Modify: %s", ctime( (const time_t *) &st.nfs_mtime));
 	printf("Change: %s", ctime( (const time_t *) &st.nfs_ctime));
 
+	free(label);
 	nfs4_free_stat64(&st4);
 	nfs_destroy_context(nfs);
 	nfs_destroy_url(url);

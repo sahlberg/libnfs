@@ -10,6 +10,7 @@ set(EXAMPLES nfsclient-async
             nfsclient-bcast
             nfsclient-listservers
             nfs-cat-preadv
+            nfs-chcon
             nfs-fh
             nfs-io
             nfs-ln

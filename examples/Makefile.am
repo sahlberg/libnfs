@@ -1,7 +1,7 @@
 noinst_PROGRAMS = nfsclient-async nfsclient-raw nfsclient-sync \
 	nfsclient-bcast nfsclient-listservers nfs-fh nfs-io nfs-ln nfs4-cat \
 	portmap-client nfs-writefile nfs-stats-cb \
-	nfs-nfsstat nfs-cat-preadv
+	nfs-nfsstat nfs-cat-preadv nfs-chcon
 
 if HAVE_TALLOC_TEVENT
 noinst_PROGRAMS += nfs4-cat-talloc
@@ -40,6 +40,7 @@ nfs_ln_LDADD = $(COMMON_LIBS)
 nfs4_cat_LDADD = $(COMMON_LIBS) -levent
 nfs4_cat_talloc_LDADD = $(COMMON_LIBS) -ltevent -ltalloc
 nfs_cat_preadv_LDADD = $(COMMON_LIBS)
+nfs_chcon_LDADD = $(COMMON_LIBS)
 portmap_client_LDADD = $(COMMON_LIBS)
 nfs_pthreads_example_LDADD = $(COMMON_LIBS)
 nfs_pthreads_fstat_LDADD = $(COMMON_LIBS)
