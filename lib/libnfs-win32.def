@@ -20,8 +20,6 @@ nfs_creat_async
 nfs_destroy_context
 nfs_fchmod
 nfs_fchmod_async
-nfs_fset_sec_label
-nfs_fset_sec_label_async
 nfs_fchown
 nfs_fchown_async
 nfs_fcntl
@@ -151,6 +149,8 @@ nfs4_set_verifier
 nfs4_acl_free
 nfs4_fget_sec_label
 nfs4_fget_sec_label_async
+nfs4_fset_sec_label
+nfs4_fset_sec_label_async
 nfs4_getacl
 nfs4_getacl_async
 win32_poll

@@ -2068,7 +2068,7 @@ fset_sec_label_cb(int status, struct nfs_context *nfs, void *data, void *private
 	struct sync_cb_data *cb_data = private_data;
 
 	if (status < 0) {
-		nfs_set_error(nfs, "nfs_fset_sec_label call failed with \"%s\"",
+		nfs_set_error(nfs, "nfs4_fset_sec_label call failed with \"%s\"",
                               nfs_get_error(nfs));
                 goto finished;
 	}
@@ -2078,8 +2078,8 @@ fset_sec_label_cb(int status, struct nfs_context *nfs, void *data, void *private
 }
 
 int
-nfs_fset_sec_label(struct nfs_context *nfs, struct nfsfh *nfsfh,
-                   const char *label)
+nfs4_fset_sec_label(struct nfs_context *nfs, struct nfsfh *nfsfh,
+                    const char *label)
 {
 	struct sync_cb_data cb_data;
 
@@ -2087,9 +2087,9 @@ nfs_fset_sec_label(struct nfs_context *nfs, struct nfsfh *nfsfh,
                 return -1;
         }
 
-	if (nfs_fset_sec_label_async(nfs, nfsfh, label, fset_sec_label_cb,
-                                     &cb_data) != 0) {
-		nfs_set_error(nfs, "nfs_fset_sec_label_async failed. %s",
+	if (nfs4_fset_sec_label_async(nfs, nfsfh, label, fset_sec_label_cb,
+                                      &cb_data) != 0) {
+		nfs_set_error(nfs, "nfs4_fset_sec_label_async failed. %s",
                               nfs_get_error(nfs));
                 nfs_destroy_cb_sem(&cb_data);
 		return -1;

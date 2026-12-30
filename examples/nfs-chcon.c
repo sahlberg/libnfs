@@ -107,7 +107,7 @@ int main(int argc, char *argv[])
 		goto finished;
 	}
 
-	if (nfs_fset_sec_label(nfs, nfsfh, argv[1]) != 0) {
+	if (nfs4_fset_sec_label(nfs, nfsfh, argv[1]) != 0) {
 		fprintf(stderr, "Failed to set the label of %s : %s\n",
 			url->file, nfs_get_error(nfs));
 		goto finished;

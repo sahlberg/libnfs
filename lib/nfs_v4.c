@@ -7137,8 +7137,8 @@ nfs4_fchmod_async(struct nfs_context *nfs, struct nfsfh *fh, int mode,
  * LSM's own context string, as Linux uses.
  */
 int
-nfs4_fset_sec_label_async(struct nfs_context *nfs, struct nfsfh *fh,
-                          const char *label, nfs_cb cb, void *private_data)
+nfs4_xfset_sec_label_async(struct nfs_context *nfs, struct nfsfh *fh,
+                           const char *label, nfs_cb cb, void *private_data)
 {
         static uint32_t mask[3] = {0, 0, 1 << (FATTR4_SEC_LABEL - 64)};
         COMPOUND4args args;

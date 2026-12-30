@@ -2008,11 +2008,11 @@ EXTERN int nfs_fchmod(struct nfs_context *nfs, struct nfsfh *nfsfh, int mode);
  * The async version returns 0 if the command was queued, and the callback
  * gets 0 or -errno. The sync version returns 0 or -errno.
  */
-EXTERN int nfs_fset_sec_label_async(struct nfs_context *nfs,
-                                    struct nfsfh *nfsfh, const char *label,
-                                    nfs_cb cb, void *private_data);
-EXTERN int nfs_fset_sec_label(struct nfs_context *nfs, struct nfsfh *nfsfh,
-                              const char *label);
+EXTERN int nfs4_fset_sec_label_async(struct nfs_context *nfs,
+                                     struct nfsfh *nfsfh, const char *label,
+                                     nfs_cb cb, void *private_data);
+EXTERN int nfs4_fset_sec_label(struct nfs_context *nfs, struct nfsfh *nfsfh,
+                               const char *label);
 
 /*
  * Async nfs4_fget_sec_label(<nfsfh>)

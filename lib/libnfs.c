@@ -3217,8 +3217,8 @@ nfs_fchmod_async(struct nfs_context *nfs, struct nfsfh *nfsfh, int mode,
 }
 
 int
-nfs_fset_sec_label_async(struct nfs_context *nfs, struct nfsfh *nfsfh,
-                         const char *label, nfs_cb cb, void *private_data)
+nfs4_fset_sec_label_async(struct nfs_context *nfs, struct nfsfh *nfsfh,
+                          const char *label, nfs_cb cb, void *private_data)
 {
         if (nfs->nfsi->readonly) {
                 nfs_set_error(nfs, "EROFS. Readonly mount");
@@ -3229,8 +3229,8 @@ nfs_fset_sec_label_async(struct nfs_context *nfs, struct nfsfh *nfsfh,
 	switch (nfs->nfsi->version) {
 #ifdef HAVE_NFS4_2
         case NFS_V4_2:
-                return nfs4_fset_sec_label_async(nfs, nfsfh, label, cb,
-                                                 private_data);
+                return nfs4_xfset_sec_label_async(nfs, nfsfh, label, cb,
+                                                  private_data);
 #endif
         default:
                 nfs_set_error(nfs, "%s needs NFSv4.2", __FUNCTION__);
