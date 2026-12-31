@@ -129,32 +129,13 @@ nfs_init_cb_data(struct nfs_context **nfs, struct sync_cb_data *cb_data)
 {
 	cb_data->is_finished = 0;
 #ifdef HAVE_MULTITHREADING
-        if (nfs && (*nfs)->rpc->multithreading_enabled && (*nfs)->master_ctx == NULL) {
-                struct nfs_thread_context *ntc;
-
-                for(ntc = (*nfs)->nfsi->thread_ctx; ntc; ntc = ntc->next) {
-                        if (nfs_mt_get_tid() == ntc->tid) {
-                                break;
-                        }
+        if (nfs && *nfs && (*nfs)->rpc->multithreading_enabled &&
+            (*nfs)->master_ctx == NULL) {
+                struct nfs_context *tnfs = nfs_get_thread_context(*nfs);
+                if (tnfs == NULL) {
+                        return -1;
                 }
-                if (ntc) {
-                        *nfs = &ntc->nfs;
-                } else {
-                        ntc = calloc(1, sizeof(struct nfs_thread_context));
-                        if (ntc == NULL) {
-                                return -1;
-                        }
-                        nfs_mt_mutex_lock(&(*nfs)->rpc->rpc_mutex);
-                        ntc->next = (*nfs)->nfsi->thread_ctx;
-                        ntc->tid = nfs_mt_get_tid();
-                        (*nfs)->nfsi->thread_ctx = ntc;
-                        nfs_mt_mutex_unlock(&(*nfs)->rpc->rpc_mutex);
-                        memcpy(&ntc->nfs, *nfs, sizeof(struct nfs_context));
-                        ntc->nfs.error_string = NULL;
-                        ntc->nfs.master_ctx = *nfs;
-
-                        *nfs = &ntc->nfs;
-                }
+                *nfs = tnfs;
         }
 
         /*

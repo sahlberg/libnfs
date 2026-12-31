@@ -367,23 +367,79 @@ nfs_service(struct nfs_context *nfs, int revents)
 	return ret;
 }
 
+#ifdef HAVE_MULTITHREADING
+static struct nfs_thread_context *
+nfs_find_or_create_thread_ctx(struct nfs_context *nfs, int init_thread_nfs)
+{
+        struct nfs_context *master = nfs->master_ctx ? nfs->master_ctx : nfs;
+        struct nfs_thread_context *ntc;
+        const nfs_tid_t tid = nfs_mt_get_tid();
+
+        nfs_mt_mutex_lock(&master->nfsi->nfs_mutex);
+        for (ntc = master->nfsi->thread_ctx; ntc; ntc = ntc->next) {
+                if (ntc->tid == tid) {
+                        break;
+                }
+        }
+        if (ntc == NULL) {
+                ntc = calloc(1, sizeof(struct nfs_thread_context));
+                if (ntc == NULL) {
+                        nfs_mt_mutex_unlock(&master->nfsi->nfs_mutex);
+                        return NULL;
+                }
+                ntc->tid = tid;
+                ntc->nfs.rpc = master->rpc;
+                ntc->nfs.nfsi = master->nfsi;
+                ntc->nfs.error_string = NULL;
+                ntc->nfs.master_ctx = master;
+                ntc->next = master->nfsi->thread_ctx;
+                master->nfsi->thread_ctx = ntc;
+        }
+        if (init_thread_nfs) {
+                ntc->has_thread_nfs = 1;
+        }
+        nfs_mt_mutex_unlock(&master->nfsi->nfs_mutex);
+        return ntc;
+}
+
+struct nfs_context *
+nfs_get_thread_context(struct nfs_context *nfs)
+{
+        struct nfs_thread_context *ntc;
+
+        ntc = nfs_find_or_create_thread_ctx(nfs, 1);
+        return ntc ? &ntc->nfs : NULL;
+}
+#endif /* HAVE_MULTITHREADING */
+
 char *
 nfs_get_error(struct nfs_context *nfs)
 {
+        if (nfs == NULL) {
+                return "";
+        }
 #ifdef HAVE_MULTITHREADING
-        if (nfs && nfs->rpc->multithreading_enabled) {
-                struct nfs_thread_context *ntc;
+        if (nfs->rpc && nfs->rpc->multithreading_enabled) {
+                struct nfs_thread_context *caller_ntc;
+                struct nfs_context *src = nfs;
 
-                for(ntc = nfs->nfsi->thread_ctx; ntc; ntc = ntc->next) {
-                        if (nfs_mt_get_tid() == ntc->tid) {
-                                nfs = &ntc->nfs;
-                                break;
-                        }
+                caller_ntc = nfs_find_or_create_thread_ctx(nfs, 0);
+                if (caller_ntc == NULL) {
+                        return "";
                 }
+                nfs_mt_mutex_lock(&nfs->nfsi->nfs_mutex);
+                if (nfs->master_ctx == NULL && caller_ntc->has_thread_nfs) {
+                        src = &caller_ntc->nfs;
+                }
+                snprintf(caller_ntc->error_snapshot,
+                         sizeof(caller_ntc->error_snapshot), "%s",
+                         src->error_string ? src->error_string : "");
+                nfs_mt_mutex_unlock(&nfs->nfsi->nfs_mutex);
+                return caller_ntc->error_snapshot;
         }
 #endif
 	return nfs->error_string ? nfs->error_string : "";
-};
+}
 
 #ifdef HAVE_SO_BINDTODEVICE
 void
@@ -1056,7 +1112,10 @@ nfs_destroy_context(struct nfs_context *nfs)
         nfs_mt_mutex_destroy(&nfs->nfsi->nfs_mutex);
         while (nfs->nfsi->thread_ctx) {
                 struct nfs_thread_context *tmp = nfs->nfsi->thread_ctx->next;
-                free(nfs->nfsi->thread_ctx->nfs.error_string);
+                if (nfs->nfsi->thread_ctx->nfs.error_string &&
+                    nfs->nfsi->thread_ctx->nfs.error_string != oom) {
+                        free(nfs->nfsi->thread_ctx->nfs.error_string);
+                }
                 free(nfs->nfsi->thread_ctx);
                 nfs->nfsi->thread_ctx = tmp;
         }
@@ -3721,40 +3780,41 @@ void
 nfs_set_error(struct nfs_context *nfs, char *error_string, ...)
 {
         va_list ap;
+        char *new_error_string;
 	char *old_error_string;
 
+        va_start(ap, error_string);
+	new_error_string = malloc(1024);
+        if (new_error_string == NULL) {
+                va_end(ap);
+                new_error_string = discard_const(oom);
+        } else {
+                vsnprintf(new_error_string, 1024, error_string, ap);
+                va_end(ap);
+        }
+
 #ifdef HAVE_MULTITHREADING
-        /* All thread contexts share the same rpc_context so
-         * use the mutex from the rpc_context.
+        /*
+         * All thread contexts share nfs->nfsi, so guard error_string with
+         * nfsi->nfs_mutex rather than rpc->rpc_mutex: rpc_timeout_scan()
+         * invokes PDU timeout callbacks while holding rpc->rpc_mutex, and
+         * those callbacks call nfs_set_error() / nfs_get_error().
          */
-        if (nfs->rpc->multithreading_enabled) {
-                nfs_mt_mutex_lock(&nfs->rpc->rpc_mutex);
+        if (nfs->rpc && nfs->rpc->multithreading_enabled) {
+                nfs_mt_mutex_lock(&nfs->nfsi->nfs_mutex);
         }
 #endif /* HAVE_MULTITHREADING */
 	old_error_string = nfs->error_string;
-        va_start(ap, error_string);
-	nfs->error_string = malloc(1024);
-        if (nfs->error_string == NULL) {
-                va_end(ap);
-                nfs->error_string = discard_const(oom);
-                goto finished;
+	nfs->error_string = new_error_string;
+#ifdef HAVE_MULTITHREADING
+        if (nfs->rpc && nfs->rpc->multithreading_enabled) {
+                nfs_mt_mutex_unlock(&nfs->nfsi->nfs_mutex);
         }
-	vsnprintf(nfs->error_string, 1024, error_string, ap);
-        va_end(ap);
+#endif /* HAVE_MULTITHREADING */
 
- finished:
-	/*
-	 * Free old_error_string after vsnprintf() above to support calls like
-	 * nfs_set_error(nfs, "Failed to perform xxx: %s", nfs_get_error(nfs));
-	 */
         if (old_error_string && old_error_string != oom) {
                 free(old_error_string);
         }
-#ifdef HAVE_MULTITHREADING
-        if (nfs->rpc->multithreading_enabled) {
-                nfs_mt_mutex_unlock(&nfs->rpc->rpc_mutex);
-        }
-#endif /* HAVE_MULTITHREADING */
 }
 
 void
@@ -3766,7 +3826,10 @@ nfs_set_error_locked(struct nfs_context *nfs, char *error_string, ...)
         va_start(ap, error_string);
         nfs->error_string = malloc(1024);
         if (nfs->error_string == NULL) {
-                free(old_error_string);
+                va_end(ap);
+                if (old_error_string && old_error_string != oom) {
+                        free(old_error_string);
+                }
                 nfs->error_string = discard_const(oom);
                 return;
         }
