@@ -33,6 +33,7 @@ nfs_fsync_async
 nfs_ftruncate
 nfs_ftruncate_async
 nfs_get_error
+nfs_get_nfsstat
 nfs_get_fd
 nfs_get_evfd
 nfs_get_tid

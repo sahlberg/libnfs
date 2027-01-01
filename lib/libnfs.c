@@ -367,8 +367,9 @@ nfs_service(struct nfs_context *nfs, int revents)
 	return ret;
 }
 
-char *
-nfs_get_error(struct nfs_context *nfs)
+/* Errors are kept per thread when multithreading is enabled. */
+static struct nfs_context *
+nfs_error_ctx(struct nfs_context *nfs)
 {
 #ifdef HAVE_MULTITHREADING
         if (nfs && nfs->rpc->multithreading_enabled) {
@@ -382,8 +383,21 @@ nfs_get_error(struct nfs_context *nfs)
                 }
         }
 #endif
+        return nfs;
+}
+
+char *
+nfs_get_error(struct nfs_context *nfs)
+{
+	nfs = nfs_error_ctx(nfs);
 	return nfs->error_string ? nfs->error_string : "";
 };
+
+int
+nfs_get_nfsstat(struct nfs_context *nfs)
+{
+        return nfs_error_ctx(nfs)->nfsstat;
+}
 
 #ifdef HAVE_SO_BINDTODEVICE
 void
@@ -2212,6 +2226,7 @@ nfs4_free_fattr4(struct fattr4 *attrs)
 static int
 nfs_readonly_error(struct nfs_context *nfs, nfs_cb cb, void *private_data)
 {
+        nfs->nfsstat = 0;
         nfs_set_error(nfs, "EROFS. Readonly mount");
         cb(-EROFS, nfs, NULL, private_data);
         return 0;

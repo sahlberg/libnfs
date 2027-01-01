@@ -1224,6 +1224,10 @@ struct nfs_context {
        struct rpc_context *rpc;
        struct nfs_context_internal *nfsi;
        char *error_string;
+       /* See nfs_get_nfsstat(). Set before every callback with an error, to 0 if
+        * the error is not from a server status.
+        */
+       int nfsstat;
 
 #ifdef HAVE_MULTITHREADING
        struct nfs_context *master_ctx;

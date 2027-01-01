@@ -408,7 +408,11 @@ check_nfs4_error(struct nfs_context *nfs, int status,
 {
         COMPOUND4res *res = command_data;
 
+        nfs->nfsstat = 0;
+
         if (status == RPC_STATUS_ERROR) {
+                /* 0 unless the NFSv4.0 client state is lost */
+                nfs->nfsstat = nfs->rpc->nfs40_state_error;
                 data->cb(-EFAULT, nfs, res, data->private_data);
                 free_nfs4_cb_data(data);
                 return 1;
@@ -426,6 +430,7 @@ check_nfs4_error(struct nfs_context *nfs, int status,
                 return 1;
         }
         if (res && res->status != NFS4_OK) {
+                nfs->nfsstat = res->status;
                 if (nfs->nfsi->version == NFS_V4 &&
                     (res->status == NFS4ERR_STALE_CLIENTID ||
                      res->status == NFS4ERR_EXPIRED))
@@ -471,6 +476,7 @@ nfs4_find_op(struct nfs_context *nfs, struct nfs4_cb_data *data,
          */
         op_status = res->resarray.resarray_val[i].nfs_resop4_u.opaccess.status;
         if (op_status != NFS4_OK) {
+                nfs->nfsstat = op_status;
                 nfs_set_error(nfs, "NFS4: %s failed with %s(%d)", op_name,
                               nfsstat4_to_str(op_status),
                               nfsstat4_to_errno(op_status));
@@ -1890,7 +1896,11 @@ nfs4_lookup_path_1_cb(struct rpc_context *rpc, int status, void *command_data,
 
         assert(rpc->magic == RPC_CONTEXT_MAGIC);
 
+        nfs->nfsstat = 0;
+
         if (status == RPC_STATUS_ERROR) {
+                /* 0 unless the NFSv4.0 client state is lost */
+                nfs->nfsstat = nfs->rpc->nfs40_state_error;
                 data->cb(-EFAULT, nfs, res, data->private_data);
                 free_nfs4_cb_data(data);
                 return;
@@ -1923,6 +1933,7 @@ nfs4_lookup_path_1_cb(struct rpc_context *rpc, int status, void *command_data,
         if (res->status != NFS4_OK &&
             res->status != NFS4ERR_SYMLINK &&
             res->status != NFS4ERR_NOTDIR) {
+                nfs->nfsstat = res->status;
                 if (nfs->nfsi->version == NFS_V4 &&
                     (res->status == NFS4ERR_STALE_CLIENTID ||
                      res->status == NFS4ERR_EXPIRED))
@@ -2038,6 +2049,7 @@ nfs4_lookup_path_1_cb(struct rpc_context *rpc, int status, void *command_data,
         }
 
         if (!resolve_link && res->status == NFS4ERR_NOTDIR) {
+                nfs->nfsstat = res->status;
                 nfs_set_error(nfs, "NFS4: (path %s) failed with "
                               "%s(%d)",
                               data->path,
@@ -2969,6 +2981,8 @@ int nfs4_chdir_async(struct nfs_context *nfs, const char *path,
 {
         struct nfs4_cb_data *data;
 
+        nfs->nfsstat = 0;
+
         data = init_cb_data_full_path(nfs, path);
         if (data == NULL) {
                 return -1;
@@ -3042,6 +3056,8 @@ nfs4_xstat64_async(struct nfs_context *nfs, const char *path, int no_follow,
                    int nfs4_stat, nfs_cb cb, void *private_data)
 {
         struct nfs4_cb_data *data;
+
+        nfs->nfsstat = 0;
 
         data = init_cb_data_full_path(nfs, path);
         if (data == NULL) {
@@ -3474,6 +3490,7 @@ nfs4_open_cb(struct rpc_context *rpc, int status, void *command_data,
         if (aresok->supported != aresok->access &&
             !((data->filler.flags & O_CREAT) &&
               oresok->cinfo.before != oresok->cinfo.after)) {
+                nfs->nfsstat = NFS4ERR_ACCESS;
                 nfs_set_error(nfs, "Insufficient ACCESS. Wanted %08x but "
                               "got %08x.", (int)aresok->supported,
                               (int)aresok->access);
@@ -3782,6 +3799,7 @@ nfs4_open_readlink(struct rpc_context *rpc, COMPOUND4res *res,
                 }
 
                 if (data->filler.flags & O_NOFOLLOW) {
+                        nfs->nfsstat = ores->status;
                         nfs_set_error(nfs, "Symlink encountered during "
                                       "open(O_NOFOLLOW)");
                         data->cb(-ELOOP, nfs, nfs_get_error(nfs),
@@ -6277,6 +6295,8 @@ nfs4_lseek_async(struct nfs_context *nfs, struct nfsfh *fh, int64_t offset,
         struct nfs4_cb_data *data;
         int i;
 
+        nfs->nfsstat = 0;
+
 	if (whence == SEEK_SET) {
 		if (offset < 0) {
                         nfs_set_error(nfs, "Negative offset for lseek("
@@ -7501,6 +7521,7 @@ nfs4_access_cb(struct rpc_context *rpc, int status, void *command_data,
         }
 
         if (aresok->supported != aresok->access) {
+                nfs->nfsstat = NFS4ERR_ACCESS;
                 data->cb(-EACCES, nfs, NULL, data->private_data);
                 free_nfs4_cb_data(data);
                 return;

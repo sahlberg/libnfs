@@ -124,10 +124,13 @@ struct nfs_mcb_data {
        size_t count;
 };
 
+/* For replies without an nfsstat3. The others use check_nfs3_error(). */
 static int
-check_nfs3_error(struct nfs_context *nfs, int status,
-                 struct nfs_cb_data *data, void *command_data)
+check_nfs3_rpc_error(struct nfs_context *nfs, int status,
+                     struct nfs_cb_data *data, void *command_data)
 {
+	nfs->nfsstat = 0;
+
 	if (status == RPC_STATUS_ERROR) {
 		data->cb(-EFAULT, nfs, command_data, data->private_data);
 		return 1;
@@ -142,6 +145,19 @@ check_nfs3_error(struct nfs_context *nfs, int status,
 			 data->private_data);
 		return 1;
 	}
+
+	return 0;
+}
+
+/* Every NFSv3 result, and that of MOUNT3_MNT, starts with its status. */
+static int
+check_nfs3_error(struct nfs_context *nfs, int status,
+                 struct nfs_cb_data *data, void *command_data)
+{
+	if (check_nfs3_rpc_error(nfs, status, data, command_data)) {
+		return 1;
+	}
+	nfs->nfsstat = *(nfsstat3 *)command_data;
 
 	return 0;
 }
@@ -472,6 +488,8 @@ nfs3_lookuppath_async(struct nfs_context *nfs, const char *path, int no_follow,
 	struct GETATTR3args args;
 	struct nfs_fh *fh;
 
+	nfs->nfsstat = 0;
+
 	if (path == NULL || path[0] == '\0') {
 		path = ".";
 	}
@@ -771,7 +789,7 @@ nfs3_mount_5_cb(struct rpc_context *rpc, int status, void *command_data,
 
 	assert(rpc->magic == RPC_CONTEXT_MAGIC);
 
-	if (check_nfs3_error(nfs, status, data, command_data)) {
+	if (check_nfs3_rpc_error(nfs, status, data, command_data)) {
 		free_nfs_cb_data(data);
 		return;
 	}
@@ -929,7 +947,7 @@ nfs3_mount_3_cb(struct rpc_context *rpc, int status, void *command_data,
 
 	assert(rpc->magic == RPC_CONTEXT_MAGIC);
 
-	if (check_nfs3_error(nfs, status, data, command_data)) {
+	if (check_nfs3_rpc_error(nfs, status, data, command_data)) {
 		free_nfs_cb_data(data);
 		return;
 	}
@@ -1130,7 +1148,7 @@ nfs3_mount_1_cb(struct rpc_context *rpc, int status, void *command_data,
 
 	assert(rpc->magic == RPC_CONTEXT_MAGIC);
 
-	if (check_nfs3_error(nfs, status, data, command_data)) {
+	if (check_nfs3_rpc_error(nfs, status, data, command_data)) {
 		free_nfs_cb_data(data);
 		return;
 	}
@@ -1216,7 +1234,7 @@ nfs3_umount_2_cb(struct rpc_context *rpc, int status, void *command_data,
 
 	assert(rpc->magic == RPC_CONTEXT_MAGIC);
 
-	if (check_nfs3_error(nfs, status, data, command_data)) {
+	if (check_nfs3_rpc_error(nfs, status, data, command_data)) {
 		free_nfs_cb_data(data);
 		return;
 	}
@@ -1235,7 +1253,7 @@ nfs3_umount_1_cb(struct rpc_context *rpc, int status, void *command_data,
 
 	assert(rpc->magic == RPC_CONTEXT_MAGIC);
 
-	if (check_nfs3_error(nfs, status, data, command_data)) {
+	if (check_nfs3_rpc_error(nfs, status, data, command_data)) {
 		free_nfs_cb_data(data);
 		return;
 	}
@@ -1288,7 +1306,7 @@ nfs3_umount_service_cb(struct rpc_context *rpc, int status, void *command_data,
 
 	assert(rpc->magic == RPC_CONTEXT_MAGIC);
 
-	if (check_nfs3_error(nfs, status, data, command_data)) {
+	if (check_nfs3_rpc_error(nfs, status, data, command_data)) {
 		free_nfs_cb_data(data);
 		return;
 	}
@@ -1961,6 +1979,7 @@ nfs3_access_cb(struct rpc_context *rpc, int status, void *command_data,
 					mode&R_OK?'r':'-',
 					mode&W_OK?'w':'-',
 					mode&X_OK?'x':'-');
+		nfs->nfsstat = NFS3ERR_ACCES;
 		data->cb(-EACCES, nfs, nfs_get_error(nfs),
                          data->private_data);
 		free_nfs_cb_data(data);
@@ -2239,6 +2258,8 @@ nfs3_fchown_async(struct nfs_context *nfs, struct nfsfh *nfsfh, int uid,
 	struct nfs_cb_data *data;
 	struct nfs_chown_data *chown_data;
 
+	nfs->nfsstat = 0;
+
 	chown_data = malloc(sizeof(struct nfs_chown_data));
 	if (chown_data == NULL) {
 		nfs_set_error(nfs, "Failed to allocate memory for "
@@ -2351,6 +2372,8 @@ nfs3_fchmod_async(struct nfs_context *nfs, struct nfsfh *nfsfh, int mode,
                   nfs_cb cb, void *private_data)
 {
 	struct nfs_cb_data *data;
+
+	nfs->nfsstat = 0;
 
 	data = calloc(1, sizeof(struct nfs_cb_data));
 	if (data == NULL) {
@@ -2606,6 +2629,8 @@ nfs3_lseek_async(struct nfs_context *nfs, struct nfsfh *nfsfh, int64_t offset,
 	struct nfs_cb_data *data;
 	struct GETATTR3args args;
 
+	nfs->nfsstat = 0;
+
 	if (whence == SEEK_SET) {
 		if (offset < 0) {
 			cb(-EINVAL, nfs, &nfsfh->offset, private_data);
@@ -2689,6 +2714,8 @@ nfs3_opendir_3_cb(struct rpc_context *rpc, int status, void *command_data,
 	struct nfsdirent *nfsdirent = rdpe_lookup_cb_data->nfsdirent;
 
 	assert(rpc->magic == RPC_CONTEXT_MAGIC);
+
+	nfs->nfsstat = 0;
 
 	free(rdpe_lookup_cb_data);
 
@@ -3014,6 +3041,7 @@ nfs3_opendir_cb(struct rpc_context *rpc, int status, void *command_data,
 	if (status == RPC_STATUS_SUCCESS && res->status == NFS3ERR_NOTSUPP) {
 		READDIR3args args;
 
+		nfs->nfsstat = 0;
 		args.dir.data.data_len = data->fh.len;
 		args.dir.data.data_val = data->fh.val;
 		args.cookie = cookie;
@@ -3847,6 +3875,8 @@ nfs3_ftruncate_async(struct nfs_context *nfs, struct nfsfh *nfsfh,
 	struct nfs_cb_data *data;
 	SETATTR3args args;
 
+	nfs->nfsstat = 0;
+
 	data = calloc(1, sizeof(struct nfs_cb_data));
 	if (data == NULL) {
 		nfs_set_error(nfs, "out of memory: failed to allocate "
@@ -4011,6 +4041,8 @@ nfs3_getacl_async(struct nfs_context *nfs, struct nfsfh *nfsfh, nfs_cb cb,
 	struct nfs_cb_data *data;
         GETACL3args args;
 
+	nfs->nfsstat = 0;
+
 	data = calloc(1, sizeof(struct nfs_cb_data));
 	if (data == NULL) {
 		nfs_set_error(nfs, "out of memory: failed to allocate "
@@ -4120,6 +4152,8 @@ nfs3_fstat_async(struct nfs_context *nfs, struct nfsfh *nfsfh, nfs_cb cb,
 {
 	struct nfs_cb_data *data;
 	struct GETATTR3args args;
+
+	nfs->nfsstat = 0;
 
 	data = calloc(1, sizeof(struct nfs_cb_data));
 	if (data == NULL) {
@@ -4258,6 +4292,8 @@ nfs3_fstat64_async(struct nfs_context *nfs, struct nfsfh *nfsfh, nfs_cb cb,
 {
 	struct nfs_cb_data *data;
 	struct GETATTR3args args;
+
+	nfs->nfsstat = 0;
 
 	data = calloc(1, sizeof(struct nfs_cb_data));
 	if (data == NULL) {
@@ -4419,6 +4455,7 @@ nfs3_pwrite_mcb(struct rpc_context *rpc, int status, void *command_data,
 	assert(rpc->magic == RPC_CONTEXT_MAGIC);
 
 	ATOMIC_DEC(nfs->rpc, data->num_calls);
+	nfs->nfsstat = 0;
 
 	/* Flag the failure but do not invoke callback until we have
 	 * received all responses.
@@ -4436,6 +4473,7 @@ nfs3_pwrite_mcb(struct rpc_context *rpc, int status, void *command_data,
 	if (status == RPC_STATUS_SUCCESS) {
 		res = command_data;
 		if (res->status != NFS3_OK) {
+			nfs->nfsstat = res->status;
 			nfs_set_error(nfs, "NFS: Write failed with %s(%d)", nfsstat3_to_str(res->status), nfsstat3_to_errno(res->status));
                         data->error = nfsstat3_to_errno(res->status);
 		} else  {
@@ -4916,6 +4954,7 @@ nfs3_open_cb(struct rpc_context *rpc, int status, void *command_data,
                               res->ACCESS3res_u.resok.access&ACCESS3_READ ? 'r':'-',
                               res->ACCESS3res_u.resok.access&ACCESS3_MODIFY ?'w':'-',
                               res->ACCESS3res_u.resok.access&ACCESS3_EXECUTE ?'x':'-');
+		nfs->nfsstat = NFS3ERR_ACCES;
 		data->cb(-EACCES, nfs, nfs_get_error(nfs), data->private_data);
 		free_nfs_cb_data(data);
 		return;
@@ -5159,6 +5198,7 @@ static void nfs3_initial_open_cb(int err, struct nfs_context *nfs, void *ret_dat
                 return;
         }
         if (err == -NFS3ERR_NOENT && (cb_data->flags & O_CREAT)) {
+                nfs->nfsstat = 0;
                 ptr = strrchr(cb_data->path, '/');
                 if (ptr) {
                         *ptr++ = 0;

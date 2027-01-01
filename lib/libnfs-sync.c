@@ -156,7 +156,11 @@ nfs_init_cb_data(struct nfs_context **nfs, struct sync_cb_data *cb_data)
                         *nfs = &ntc->nfs;
                 }
         }
-
+#endif /* HAVE_MULTITHREADING */
+        if (nfs) {
+                (*nfs)->nfsstat = 0;
+        }
+#ifdef HAVE_MULTITHREADING
         /*
          * Create a semaphore and initialize it to zero. So that we
          * can wait for it and immetiately block until the service thread
