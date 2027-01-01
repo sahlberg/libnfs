@@ -32,12 +32,14 @@
 #include <sys/types.h>
 #include <netinet/tcp.h>
 #include <linux/in.h>
+#include <linux/tls.h>
 
 #ifdef HAVE_SYS_UTSNAME_H
 #include <sys/utsname.h>
 #endif
 
 #include <gnutls/gnutls.h>
+#include <gnutls/x509.h>
 
 #include "libnfs.h"
 #include "libnfs-raw.h"
@@ -61,6 +63,25 @@
  * XXX This can be udpated after enough validation.
  */
 #define MIN_KERNEL_VERSION_FOR_KTLS	"5.10"
+
+/* RFC 9289 section 5 requires TLS 1.3, use it if gnutls and the kernel headers have it */
+#if defined(TLS_1_3_VERSION) && GNUTLS_VERSION_NUMBER >= 0x030605
+#define TLS_VERSION_PRIORITY	"-VERS-ALL:+VERS-TLS1.3"
+#endif
+
+/* Default priority string we use favors performance */
+#ifdef TLS_VERSION_PRIORITY
+#define TLS_DEFAULT_PRIORITY	"PERFORMANCE:-CIPHER-ALL:+AES-128-GCM:" \
+				TLS_VERSION_PRIORITY
+#else
+#define TLS_DEFAULT_PRIORITY	"PERFORMANCE:-CIPHER-ALL:+AES-128-GCM"
+#endif
+
+/* ALPN protocol ID for RPC-with-TLS, RFC 9289 section 7.2 */
+#define TLS_ALPN_SUNRPC		"sunrpc"
+
+/* id-kp-rpcTLSServer, RFC 9289 section 5.2.1.1 */
+#define TLS_KP_RPC_SERVER	"1.3.6.1.5.5.7.3.34"
 
 static bool_t global_init_done;
 static gnutls_certificate_credentials_t xcred;
@@ -320,6 +341,52 @@ static int tls_set_nagle(int sockfd, int val)
 	return saved_nagle;
 }
 
+static int tls_verify_peer(gnutls_session_t session, const char *server,
+			   const char *purpose, unsigned int *status)
+{
+	gnutls_typed_vdata_st data[2];
+
+	memset(data, 0, sizeof(data));
+	data[0].type = GNUTLS_DT_DNS_HOSTNAME;
+	data[0].data = (void *)(uintptr_t)server;
+	data[1].type = GNUTLS_DT_KEY_PURPOSE_OID;
+	data[1].data = (void *)(uintptr_t)purpose;
+
+	return gnutls_certificate_verify_peers(session, data, 2, status);
+}
+
+/* Verify the CA, the host name and, if there is one, the extended key usage */
+static int tls_verify_server(gnutls_session_t session)
+{
+	const struct rpc_context *rpc = gnutls_session_get_ptr(session);
+	unsigned int status;
+	gnutls_datum_t out;
+	int ret;
+
+	ret = tls_verify_peer(session, rpc->server, GNUTLS_KP_TLS_WWW_SERVER,
+			      &status);
+	if (ret == GNUTLS_E_SUCCESS && (status & GNUTLS_CERT_PURPOSE_MISMATCH)) {
+		ret = tls_verify_peer(session, rpc->server, TLS_KP_RPC_SERVER,
+				      &status);
+	}
+	if (ret < 0) {
+		TLS_LOG(1, "gnutls_certificate_verify_peers() failed(%d): %s",
+			ret, gnutls_strerror(ret));
+		return ret;
+	}
+	if (status == 0) {
+		return 0;
+	}
+
+	ret = gnutls_certificate_verification_status_print(status,
+				gnutls_certificate_type_get(session), &out, 0);
+	if (ret == GNUTLS_E_SUCCESS) {
+		TLS_LOG(1, "cert verify output: %s", out.data);
+		gnutls_free(out.data);
+	}
+	return GNUTLS_E_CERTIFICATE_VERIFICATION_ERROR;
+}
+
 /*
  * This is the TLS handshake routine. It can be called after the TCP connection
  * is established. It performs TLS handshake with the server in async manner,
@@ -331,6 +398,10 @@ do_tls_handshake(struct rpc_context *rpc)
 {
 	const int sd = rpc_get_fd(rpc);
 	const char *const server_sni = rpc->server;
+	const gnutls_datum_t alpn = {
+		(unsigned char *)(uintptr_t)TLS_ALPN_SUNRPC,
+		sizeof(TLS_ALPN_SUNRPC) - 1
+	};
 	const char *priority_string;
 	/* gnutls session performing the handshake */
 	gnutls_session_t session = rpc->tls_context.session;
@@ -398,8 +469,7 @@ do_tls_handshake(struct rpc_context *rpc)
 		 */
 		priority_string = GETENV("LIBNFS_TLS_GNUTLS_PRIORITY_STRING");
 		if (priority_string == NULL) {
-			/* Default priority string we use favors performance */
-			priority_string = "PERFORMANCE:-CIPHER-ALL:+AES-128-GCM";
+			priority_string = TLS_DEFAULT_PRIORITY;
 			ret = gnutls_priority_set_direct(session, priority_string, NULL);
 			if (ret < 0) {
 				TLS_LOG(1, "do_tls_handshake: gnutls_priority_set_direct(%s) "
@@ -408,9 +478,14 @@ do_tls_handshake(struct rpc_context *rpc)
 				goto handshake_failed;
 			}
 		} else if (strcmp(priority_string, "default") == 0) {
+#ifdef TLS_VERSION_PRIORITY
+			ret = gnutls_set_default_priority_append(session,
+						TLS_VERSION_PRIORITY, NULL, 0);
+#else
 			ret = gnutls_set_default_priority(session);
+#endif
 			if (ret < 0) {
-				TLS_LOG(1, "do_tls_handshake: gnutls_set_default_priority() "
+				TLS_LOG(1, "do_tls_handshake: setting the default priority "
 					"failed(%d): %s", ret, gnutls_strerror(ret));
 				goto handshake_failed;
 			}
@@ -433,9 +508,18 @@ do_tls_handshake(struct rpc_context *rpc)
 			goto handshake_failed;
 		}
 
-		TLS_LOG(2, "gnutls_session_set_verify_cert(), SNI set to %s", server_sni);
+		/* Not mandatory, the Linux NFS server does not answer with ALPN */
+		ret = gnutls_alpn_set_protocols(session, &alpn, 1, 0);
+		if (ret < 0) {
+			TLS_LOG(1, "do_tls_handshake: gnutls_alpn_set_protocols() failed(%d): %s",
+				ret, gnutls_strerror(ret));
+			goto handshake_failed;
+		}
 
-		gnutls_session_set_verify_cert(session, server_sni, 0);
+		TLS_LOG(2, "SNI set to %s", server_sni);
+
+		gnutls_session_set_ptr(session, rpc);
+		gnutls_session_set_verify_function(session, tls_verify_server);
 		gnutls_handshake_set_timeout(session, GNUTLS_DEFAULT_HANDSHAKE_TIMEOUT);
 	}
 
@@ -451,21 +535,7 @@ do_tls_handshake(struct rpc_context *rpc)
 	TLS_LOG(2, "gnutls_handshake() returned %d: %s", ret, gnutls_strerror(ret));
 
 	if (ret < 0) {
-		if (ret == GNUTLS_E_CERTIFICATE_VERIFICATION_ERROR) {
-			/* check certificate verification status */
-			const int type = gnutls_certificate_type_get(session);
-			const unsigned int status = gnutls_session_get_verify_cert_status(session);
-			gnutls_datum_t out;
-			const int ret1 = gnutls_certificate_verification_status_print(
-							status, type, &out, 0);
-			if (ret1 == GNUTLS_E_SUCCESS) {
-				TLS_LOG(1, "cert verify output: %s", out.data);
-				gnutls_free(out.data);
-			}
-			TLS_LOG(1, "*** Handshake failed: %s", gnutls_strerror(ret));
-			goto handshake_failed;
-		} else if (gnutls_error_is_fatal(ret)) {
-			/* some error other than cert verify */
+		if (gnutls_error_is_fatal(ret)) {
 			TLS_LOG(1, "*** Handshake failed: %s", gnutls_strerror(ret));
 			goto handshake_failed;
 		} else {
