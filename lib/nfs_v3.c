@@ -136,11 +136,13 @@ check_nfs3_rpc_error(struct nfs_context *nfs, int status,
 		return 1;
 	}
 	if (status == RPC_STATUS_CANCEL) {
+		nfs_set_error(nfs, "Command was cancelled");
 		data->cb(-EINTR, nfs, "Command was cancelled",
 			 data->private_data);
 		return 1;
 	}
 	if (status == RPC_STATUS_TIMEOUT) {
+		nfs_set_error(nfs, "Command timed out");
 		data->cb(-EINTR, nfs, "Command timed out",
 			 data->private_data);
 		return 1;
@@ -4464,9 +4466,11 @@ nfs3_pwrite_mcb(struct rpc_context *rpc, int status, void *command_data,
                 data->error = -EFAULT;
 	}
 	if (status == RPC_STATUS_CANCEL) {
+		nfs_set_error(nfs, "Command was cancelled");
 		data->cancel = 1;
 	}
 	if (status == RPC_STATUS_TIMEOUT) {
+		nfs_set_error(nfs, "Command timed out");
 		data->cancel = 1;
 	}
 
@@ -4534,7 +4538,7 @@ nfs3_pwrite_mcb(struct rpc_context *rpc, int status, void *command_data,
 		return;
 	}
 	if (data->cancel != 0) {
-		data->cb(-EINTR, nfs, "Command was cancelled", data->private_data);
+		data->cb(-EINTR, nfs, nfs_get_error(nfs), data->private_data);
 		free_nfs_cb_data(data);
 		return;
 	}

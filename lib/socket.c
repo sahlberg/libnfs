@@ -2002,7 +2002,7 @@ rpc_nfs40_check_state(struct rpc_context *rpc)
 		return 0;
 	rpc_nfs40_stop_renew(rpc);
 	snprintf(error, sizeof(error),
-	         "NFSv4.0 client state lost: %s (%u); recreate the context",
+	         "NFSv4.0 client state lost: %s (%u); recreate or remount the context",
 	         nfsstat4_to_str(rpc->nfs40_state_error), rpc->nfs40_state_error);
 	/* Wake pending synchronous/background callers too. Cleanup callbacks may
 	 * change diagnostics, so publish the terminal reason after draining work.

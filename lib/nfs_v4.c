@@ -418,12 +418,14 @@ check_nfs4_error(struct nfs_context *nfs, int status,
                 return 1;
         }
         if (status == RPC_STATUS_CANCEL) {
+                nfs_set_error(nfs, "Command was cancelled");
                 data->cb(-EINTR, nfs, "Command was cancelled",
                          data->private_data);
                 free_nfs4_cb_data(data);
                 return 1;
         }
         if (status == RPC_STATUS_TIMEOUT) {
+                nfs_set_error(nfs, "Command timed out");
                 data->cb(-EINTR, nfs, "Command timed out",
                          data->private_data);
                 free_nfs4_cb_data(data);
@@ -1906,12 +1908,14 @@ nfs4_lookup_path_1_cb(struct rpc_context *rpc, int status, void *command_data,
                 return;
         }
         if (status == RPC_STATUS_CANCEL) {
+                nfs_set_error(nfs, "Command was cancelled");
                 data->cb(-EINTR, nfs, "Command was cancelled",
                          data->private_data);
                 free_nfs4_cb_data(data);
                 return;
         }
         if (status == RPC_STATUS_TIMEOUT) {
+                nfs_set_error(nfs, "Command timed out");
                 data->cb(-EINTR, nfs, "Command timed out",
                          data->private_data);
                 free_nfs4_cb_data(data);

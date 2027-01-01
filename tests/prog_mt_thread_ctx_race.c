@@ -185,6 +185,7 @@ static void test_mt_timeout_callback(void)
         CHECK(nfs_mt_service_thread_start(nfs) == 0);
         ret = nfs_fstat64(nfs, &fh, &st);
         CHECK(ret == -EINTR);
+        CHECK(strstr(nfs_get_error(nfs), "Command timed out") != NULL);
         CHECK(!strcmp(rpc_get_error(rpc), "command timed out"));
 
         nfs_mt_service_thread_stop(nfs);

@@ -469,6 +469,7 @@ struct outcome {
         int calls;
         int ret;
         int nfsstat;
+        char error[64];
 };
 
 static void outcome_cb(int ret, struct nfs_context *nfs, void *data,
@@ -480,6 +481,8 @@ static void outcome_cb(int ret, struct nfs_context *nfs, void *data,
         outcome->calls++;
         outcome->ret = ret;
         outcome->nfsstat = nfs_get_nfsstat(nfs);
+        snprintf(outcome->error, sizeof(outcome->error), "%s",
+                 nfs_get_error(nfs));
 }
 
 typedef int (*start_fn)(struct nfs_context *nfs, struct nfsfh *fh, nfs_cb cb,
@@ -574,8 +577,51 @@ static void run_two_in_flight(const char *second_name, int version,
         CHECK(second.calls == 1 && second.ret == ret && second.nfsstat == 0,
               "%s: %d callbacks, the second returned %d with status %d",
               second_name, second.calls, second.ret, second.nfsstat);
+        CHECK(ret != -EINTR || !strcmp(second.error, "Command was cancelled"),
+              "%s: the error is \"%s\"", second_name, second.error);
         stop_server();
         printf("PASS: two in flight, %s\n", second_name);
+}
+
+/* The error says so when a call times out. */
+static void run_timeouts(int version)
+{
+        static const int answers[3] = {NO_REPLY, NO_REPLY, NO_REPLY};
+        static const start_fn start[3] = {start_stat, nfs_fstat64_async,
+                                          start_pwrite};
+        struct outcome outcome[3];
+        struct nfs_context *nfs;
+        struct nfsfh fh;
+        int i;
+
+        memset(outcome, 0, sizeof(outcome));
+        memset(&fh, 0, sizeof(fh));
+        fh.fh.len = 1;
+        fh.fh.val = "f";
+        start_server(answers);
+        nfs = connected_context(version);
+        rpc_set_resiliency(nfs_get_rpc_context(nfs), 0, 1000, 0);
+        for (i = 0; i < 3; i++) {
+                CHECK(start[i](nfs, &fh, outcome_cb, &outcome[i]) == 0, "%s",
+                      nfs_get_error(nfs));
+        }
+        while (!outcome[0].calls || !outcome[1].calls || !outcome[2].calls) {
+                struct pollfd pfd = {nfs_get_fd(nfs), nfs_which_events(nfs), 0};
+
+                CHECK(poll(&pfd, 1, 100) >= 0, "poll: %s", strerror(errno));
+                CHECK(nfs_service(nfs, pfd.revents) == 0, "%s",
+                      nfs_get_error(nfs));
+        }
+        for (i = 0; i < 3; i++) {
+                CHECK(outcome[i].ret == -EINTR && outcome[i].nfsstat == 0 &&
+                      !strcmp(outcome[i].error, "Command timed out"),
+                      "NFSv%d timeout %d: returned %d with status %d (%s)",
+                      version, i, outcome[i].ret, outcome[i].nfsstat,
+                      outcome[i].error);
+        }
+        nfs_destroy_context(nfs);
+        stop_server();
+        printf("PASS: NFSv%d timeouts\n", version);
 }
 
 /* An operation that fails on its own must not get the status of the last one. */
@@ -665,6 +711,8 @@ int main(void)
                           -EINTR);
         run_two_in_flight("NFSv4 fstat cancelled", NFS_V4, nfs_fstat64_async,
                           NO_REPLY, -EINTR);
+        run_timeouts(NFS_V3);
+        run_timeouts(NFS_V4);
         run_local_failures();
         return 0;
 }
