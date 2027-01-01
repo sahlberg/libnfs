@@ -16,6 +16,8 @@ echo -n "Parsing a url with invalid port numbers ..."
 ./prog_parse_url_full "nfs://user@127.0.0.1:-1/dir/file" "127.0.0.1" "-1" "/dir" "/file"  && failure || success
 ./prog_parse_url_full "nfs://user@127.0.0.1:65536/dir/file" "127.0.0.1" "65536" "/dir" "/file"  && failure || success
 ./prog_parse_url_full "nfs://user@127.0.0.1:invalid/dir/file" "127.0.0.1" "0" "/dir" "/file"  && failure || success
+./prog_parse_url_full "nfs://user@127.0.0.1:80abc/dir/file" "127.0.0.1" "80" "/dir" "/file"  && failure || success
+./prog_parse_url_full "nfs://user@127.0.0.1:4294967297/dir/file" "127.0.0.1" "1" "/dir" "/file"  && failure || success
 
 echo -n "Parsing a url with a ':' in the path ..."
 ./prog_parse_url_full "nfs://127.0.0.1/dir/a:1.txt" "127.0.0.1" "0" "/dir" "/a:1.txt" || failure

@@ -482,18 +482,73 @@ nfs_set_context_args_no_val(struct nfs_context *nfs, const char *arg)
 	return 0;
 }
 
+/*
+ * Read a decimal integer that is followed by term and is in min..max.
+ * Unlike atoi() this fails on an empty string, trailing junk and overflow.
+ */
+static int
+nfs_parse_num(const char *str, char term, int64_t min, int64_t max,
+              int64_t *num)
+{
+        char *end;
+        long long val;
+
+        errno = 0;
+        val = strtoll(str, &end, 10);
+        if (end == str || *end != term || errno == ERANGE ||
+            val < min || val > max) {
+                return -1;
+        }
+        *num = val;
+        return 0;
+}
+
+static int
+nfs_parse_num_arg(struct nfs_context *nfs, const char *arg, const char *val,
+                  int64_t min, int64_t max, int64_t *num)
+{
+        if (nfs_parse_num(val, '\0', min, max, num) < 0) {
+                nfs_set_error(nfs, "Invalid value for url argument %s: %s",
+                              arg, val);
+                return -1;
+        }
+        return 0;
+}
+
 static int
 nfs_set_context_args(struct nfs_context *nfs, const char *arg, const char *val)
 {
+	int64_t num;
+
 	if (!strcmp(arg, "tcp-syncnt")) {
-		rpc_set_tcp_syncnt(nfs_get_rpc_context(nfs), atoi(val));
+		if (nfs_parse_num_arg(nfs, arg, val, 0, INT_MAX, &num) < 0) {
+			return -1;
+		}
+		rpc_set_tcp_syncnt(nfs_get_rpc_context(nfs), (int)num);
 	} else if (!strcmp(arg, "uid")) {
-		rpc_set_uid(nfs_get_rpc_context(nfs), atoi(val));
+		/*
+		 * 32 bits on the wire. nfs_set_uid() takes an int, so a
+		 * negative value is accepted for the upper half as well.
+		 */
+		if (nfs_parse_num_arg(nfs, arg, val, INT32_MIN, UINT32_MAX,
+				      &num) < 0) {
+			return -1;
+		}
+		rpc_set_uid(nfs_get_rpc_context(nfs), (int)(uint32_t)num);
 	} else if (!strcmp(arg, "gid")) {
-		rpc_set_gid(nfs_get_rpc_context(nfs), atoi(val));
+		if (nfs_parse_num_arg(nfs, arg, val, INT32_MIN, UINT32_MAX,
+				      &num) < 0) {
+			return -1;
+		}
+		rpc_set_gid(nfs_get_rpc_context(nfs), (int)(uint32_t)num);
 	} else if (!strcmp(arg, "timeo")) {
 		/* val is in deci-seconds */
-		const long timeo = strtol(val, NULL, 10);
+		int64_t timeo;
+
+		if (nfs_parse_num_arg(nfs, arg, val, INT64_MIN, INT64_MAX,
+				      &timeo) < 0) {
+			return -1;
+		}
 		if (timeo < 100) {
 			nfs_set_error(nfs, "timeo cannot be less than 100: %s", val);
 			return -1;
@@ -504,29 +559,44 @@ nfs_set_context_args(struct nfs_context *nfs, const char *arg, const char *val)
 		}
 		nfs_set_timeout(nfs, (int)timeo * 100);
 	} else if (!strcmp(arg, "retrans")) {
-		const int retrans = atoi(val);
-		if (retrans < 0) {
+		if (nfs_parse_num_arg(nfs, arg, val, INT_MIN, INT_MAX,
+				      &num) < 0) {
+			return -1;
+		}
+		if (num < 0) {
 			nfs_set_error(nfs, "retrans cannot be less than 0: %s", val);
 			return -1;
 		}
-		nfs_set_retrans(nfs, retrans);
+		nfs_set_retrans(nfs, (int)num);
 	} else if (!strcmp(arg, "debug")) {
-		rpc_set_debug(nfs_get_rpc_context(nfs), atoi(val));
+		if (nfs_parse_num_arg(nfs, arg, val, 0, INT_MAX, &num) < 0) {
+			return -1;
+		}
+		rpc_set_debug(nfs_get_rpc_context(nfs), (int)num);
 	} else if (!strcmp(arg, "auto-traverse-mounts")) {
-		nfs_set_auto_traverse_mounts(nfs, atoi(val));
+		if (nfs_parse_num_arg(nfs, arg, val, 0, 1, &num) < 0) {
+			return -1;
+		}
+		nfs_set_auto_traverse_mounts(nfs, (int)num);
 	} else if (!strcmp(arg, "dircache")) {
-		nfs_set_dircache(nfs, atoi(val));
+		if (nfs_parse_num_arg(nfs, arg, val, 0, 1, &num) < 0) {
+			return -1;
+		}
+		nfs_set_dircache(nfs, (int)num);
 	} else if (!strcmp(arg, "autoreconnect")) {
-		nfs_set_autoreconnect(nfs, atoi(val));
+		if (nfs_parse_num_arg(nfs, arg, val, -1, INT_MAX, &num) < 0) {
+			return -1;
+		}
+		nfs_set_autoreconnect(nfs, (int)num);
 #ifdef HAVE_SO_BINDTODEVICE
 	} else if (!strcmp(arg, "if")) {
 		nfs_set_interface(nfs, val);
 #endif
 	} else if (!strcmp(arg, "version")) {
 		/*
-		 * Minor versions are spelled "4.2", which atoi() would read as
-		 * a plain 4, so they have to be matched in full. Anything else
-		 * carrying a minor version is rejected rather than silently
+		 * Minor versions are spelled "4.2", which is not an integer,
+		 * so they have to be matched in full. Anything else that is
+		 * not a plain integer is rejected rather than silently
 		 * truncated down to the major version.
 		 */
 		int v;
@@ -541,12 +611,13 @@ nfs_set_context_args(struct nfs_context *nfs, const char *arg, const char *val)
 #endif
 		} else if (!strcmp(val, "4.0")) {
 			v = NFS_V4;
-		} else if (strchr(val, '.')) {
+		} else if (nfs_parse_num(val, '\0', INT_MIN, INT_MAX,
+					 &num) < 0) {
 			nfs_set_error(nfs, "NFS version %s is not supported",
 				      val);
 			return -1;
 		} else {
-			v = atoi(val);
+			v = (int)num;
 		}
 		/*
 		 * nfs_set_version() has already set a specific error, such as
@@ -571,23 +642,47 @@ nfs_set_context_args(struct nfs_context *nfs, const char *arg, const char *val)
 			return -1;
 		}
 	} else if (!strcmp(arg, "nfsport")) {
-		nfs_set_nfsport(nfs, atoi(val));
+		if (nfs_parse_num_arg(nfs, arg, val, 0, 65535, &num) < 0) {
+			return -1;
+		}
+		nfs_set_nfsport(nfs, (int)num);
 	} else if (!strcmp(arg, "mountport")) {
-		nfs_set_mountport(nfs, atoi(val));
+		if (nfs_parse_num_arg(nfs, arg, val, 0, 65535, &num) < 0) {
+			return -1;
+		}
+		nfs_set_mountport(nfs, (int)num);
 	} else if (!strcmp(arg, "rawmountpath")) {
-		nfs->nfsi->raw_mount_path = !!atoi(val);
+		if (nfs_parse_num_arg(nfs, arg, val, 0, 1, &num) < 0) {
+			return -1;
+		}
+		nfs->nfsi->raw_mount_path = (int)num;
 	} else if (!strcmp(arg, "rsize")) {
-		nfs_set_readmax(nfs, atoi(val));
+		/* nfs_set_readmax() clamps this to what is supported */
+		if (nfs_parse_num_arg(nfs, arg, val, 0, UINT32_MAX,
+				      &num) < 0) {
+			return -1;
+		}
+		nfs_set_readmax(nfs, (size_t)num);
 	} else if (!strcmp(arg, "wsize")) {
-		nfs_set_writemax(nfs, atoi(val));
+		if (nfs_parse_num_arg(nfs, arg, val, 0, UINT32_MAX,
+				      &num) < 0) {
+			return -1;
+		}
+		nfs_set_writemax(nfs, (size_t)num);
 	} else if (!strcmp(arg, "readdir-buffer")) {
 		const char *strp = strchr(val, ',');
-		if (strp) {
-			strp++;
-			nfs_set_readdir_max_buffer_size(nfs, atoi(val), atoi(strp));
-		} else {
-			nfs_set_readdir_max_buffer_size(nfs, atoi(val), atoi(val));
+		int64_t maxcount;
+
+		if (nfs_parse_num(val, strp ? ',' : '\0', 0, UINT32_MAX,
+				  &num) < 0 ||
+		    nfs_parse_num(strp ? strp + 1 : val, '\0', 0, UINT32_MAX,
+				  &maxcount) < 0) {
+			nfs_set_error(nfs, "Invalid value for url argument "
+				      "%s: %s", arg, val);
+			return -1;
 		}
+		nfs_set_readdir_max_buffer_size(nfs, (uint32_t)num,
+						(uint32_t)maxcount);
 #ifdef HAVE_TLS
 	} else if (nfs->rpc && !strcmp(arg, "xprtsec")) {
 		if (!strcmp(val, "none")) {
@@ -747,15 +842,16 @@ nfs_parse_url(struct nfs_context *nfs, const char *url, int dir, int incomplete)
                 }
                 strncpy(port_str, strp, port_len);
                 port_str[port_len] = '\0';
-                int port_num = strtol(port_str, &end_ptr, 10);
-                if (end_ptr == port_str || port_num < 0 || port_num > 65535)
+                long port_num = strtol(port_str, &end_ptr, 10);
+                if (end_ptr == port_str || *end_ptr != '\0' ||
+                    port_num < 0 || port_num > 65535)
                 {
                         free(port_str);
                         nfs_destroy_url(urls);
                         nfs_set_error(nfs, "Invalid port number");
                         return NULL;
                 }
-		nfs->nfsi->nfsport =  port_num;
+		nfs->nfsi->nfsport = (int)port_num;
                 if (slash_pos == NULL)
                 {
                         *strp = '\0';
@@ -1743,6 +1839,7 @@ rpc_connect_program_3_cb(struct rpc_context *rpc, int status,
 	struct rpc_cb_data *data = private_data;
 	struct pmap3_string_result *gar;
 	uint32_t rpc_port = 0;
+	int64_t lo, hi;
 	char *ptr;
 
 	assert(rpc->magic == RPC_CONTEXT_MAGIC);
@@ -1767,13 +1864,17 @@ rpc_connect_program_3_cb(struct rpc_context *rpc, int status,
 		if (ptr == NULL) {
 			break;
 		}
-		rpc_port = atoi(ptr + 1);
-		*ptr = 0;
-		ptr = strrchr(gar->addr, '.');
-		if (ptr == NULL) {
+		/* The address ends in the two octets of the port: ".hi.lo" */
+		if (nfs_parse_num(ptr + 1, '\0', 0, 255, &lo) < 0) {
 			break;
 		}
-		rpc_port += 256 * atoi(ptr + 1);
+		*ptr = 0;
+		ptr = strrchr(gar->addr, '.');
+		if (ptr == NULL ||
+		    nfs_parse_num(ptr + 1, '\0', 0, 255, &hi) < 0) {
+			break;
+		}
+		rpc_port = (uint32_t)(256 * hi + lo);
 		break;
 	}
 	if (rpc_port == 0) {

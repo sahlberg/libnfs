@@ -218,6 +218,10 @@ nfs://127.0.0.1/my?path/?version=4
 must be escaped as
 nfs://127.0.0.1/my%3Fpath/?version=4
 
+An argument that takes a number must be a decimal integer in the range that
+the argument allows. Anything else, such as uid=abc or nfsport=70000, makes
+the URL fail to parse.
+
 Arguments supported by libnfs are :
  tcp-syncnt=<int>  : Number of SYNs to send during the session establish
                      before failing setting up the tcp connection to the
