@@ -96,6 +96,11 @@ target_link_libraries(prog_sem_eintr nfs)
 add_test(NAME prog_sem_eintr COMMAND prog_sem_eintr)
 set_tests_properties(prog_sem_eintr PROPERTIES SKIP_RETURN_CODE 77)
 
+add_executable(prog_mt_thread_ctx_race prog_mt_thread_ctx_race.c)
+target_link_libraries(prog_mt_thread_ctx_race nfs)
+add_test(NAME prog_mt_thread_ctx_race COMMAND prog_mt_thread_ctx_race)
+set_tests_properties(prog_mt_thread_ctx_race PROPERTIES SKIP_RETURN_CODE 77)
+
 add_executable(prog_server_reply prog_server_reply.c)
 target_link_libraries(prog_server_reply nfs)
 add_test(NAME prog_server_reply COMMAND prog_server_reply)

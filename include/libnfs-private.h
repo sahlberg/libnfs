@@ -460,7 +460,11 @@ struct rpc_context {
         int tid;
 
 #ifdef HAVE_MULTITHREADING
+#ifdef HAVE_STDATOMIC_H
+        atomic_int multithreading_enabled;
+#else
         int multithreading_enabled;
+#endif
         libnfs_mutex_t rpc_mutex;
 #ifndef HAVE_STDATOMIC_H
         libnfs_mutex_t atomic_int_mutex;
@@ -1212,7 +1216,11 @@ struct nfs_context_internal {
        uint32_t open_counter;
 #ifdef HAVE_MULTITHREADING
        libnfs_thread_t service_thread;
+#ifdef HAVE_STDATOMIC_H
+       atomic_int service_thread_stop;
+#else
        volatile int service_thread_stop;
+#endif
        libnfs_mutex_t nfs_mutex;
        libnfs_mutex_t nfs4_open_counter_mutex;
        libnfs_sem_t nfs4_open_call_sem;
@@ -1259,8 +1267,12 @@ static inline int nfs_is_v4_2(struct nfs_context *nfs)
 struct nfs_thread_context {
         struct nfs_thread_context *next;
         nfs_tid_t tid;
+        int has_thread_nfs;
         struct nfs_context nfs;
+        char error_snapshot[1024];
 };
+
+struct nfs_context *nfs_get_thread_context(struct nfs_context *nfs);
 #endif /* HAVE_MULTITHREADING */
 
 typedef int (*continue_func)(struct nfs_context *nfs, struct nfs_attr *attr,
