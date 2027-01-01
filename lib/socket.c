@@ -1542,6 +1542,7 @@ rpc_timeout_scan(struct rpc_context *rpc)
 {
 	struct rpc_pdu *pdu;
 	struct rpc_pdu *next_pdu;
+	struct rpc_queue timedout;
 	uint64_t t = rpc_current_time();
 	unsigned int i;
 	/* Milliseconds since last successful RPC response on this transport */
@@ -1557,6 +1558,7 @@ rpc_timeout_scan(struct rpc_context *rpc)
                 return 0;
         }
         rpc->last_timeout_scan = t;
+        rpc_reset_queue(&timedout);
 
 #ifdef HAVE_MULTITHREADING
         if (rpc->multithreading_enabled) {
@@ -1613,12 +1615,7 @@ rpc_timeout_scan(struct rpc_context *rpc)
                                 assert(rpc->stats.outqueue_len > 0);
                                 rpc->stats.outqueue_len--;
                         }
-			rpc_set_error_locked(rpc, "command timed out");
-                        if (pdu->cb) {
-                                pdu->cb(rpc, RPC_STATUS_TIMEOUT,
-                                        NULL, pdu->private_data);
-                        }
-			rpc_free_pdu(rpc, pdu);
+			rpc_enqueue(&timedout, pdu);
 		}
 	}
 
@@ -1694,14 +1691,7 @@ rpc_timeout_scan(struct rpc_context *rpc)
 				/* queue it back to outqueue for retransmit */
 				rpc_return_to_outqueue(rpc, pdu);
 			} else {
-				// qqq move to a temporary queue and process after
-				// we drop the mutex
-				rpc_set_error_locked(rpc, "command timed out");
-                                if (pdu->cb) {
-                                        pdu->cb(rpc, RPC_STATUS_TIMEOUT,
-                                                NULL, pdu->private_data);
-                                }
-				rpc_free_pdu(rpc, pdu);
+				rpc_enqueue(&timedout, pdu);
 			}
 		}
 	}
@@ -1710,6 +1700,17 @@ rpc_timeout_scan(struct rpc_context *rpc)
                 nfs_mt_mutex_unlock(&rpc->rpc_mutex);
         }
 #endif /* HAVE_MULTITHREADING */
+
+	/* Without rpc_mutex, as the callbacks can set errors and queue requests */
+	while ((pdu = timedout.head) != NULL) {
+		timedout.head = pdu->next;
+		pdu->next = NULL;
+		rpc_set_error(rpc, "command timed out");
+		if (pdu->cb) {
+			pdu->cb(rpc, RPC_STATUS_TIMEOUT, NULL, pdu->private_data);
+		}
+		rpc_free_pdu(rpc, pdu);
+	}
 
 	if (need_reconnect) {
 		RPC_LOG(rpc, 2, "rpc_timeout_scan: Recovery action needed for fd %d",

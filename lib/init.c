@@ -666,7 +666,7 @@ static void rpc_purge_all_pdus(struct rpc_context *rpc, int status, const char *
 #ifdef HAVE_MULTITHREADING
         /*
          * Drop the lock before running the callbacks. They end up in
-         * nfs_set_error(), which takes rpc_mutex itself, and relocking an
+         * rpc_set_error(), which takes rpc_mutex itself, and relocking an
          * error-checking mutex aborts the process. The queue was emptied
          * above, so the snapshot is private to this thread and needs no
          * lock. This mirrors what the waitpdu loop below already does.

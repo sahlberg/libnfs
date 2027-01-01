@@ -3794,12 +3794,7 @@ nfs_set_error(struct nfs_context *nfs, char *error_string, ...)
         }
 
 #ifdef HAVE_MULTITHREADING
-        /*
-         * All thread contexts share nfs->nfsi, so guard error_string with
-         * nfsi->nfs_mutex rather than rpc->rpc_mutex: rpc_timeout_scan()
-         * invokes PDU timeout callbacks while holding rpc->rpc_mutex, and
-         * those callbacks call nfs_set_error() / nfs_get_error().
-         */
+        /* All thread contexts share nfsi, so use its mutex */
         if (nfs->rpc && nfs->rpc->multithreading_enabled) {
                 nfs_mt_mutex_lock(&nfs->nfsi->nfs_mutex);
         }
@@ -3811,30 +3806,6 @@ nfs_set_error(struct nfs_context *nfs, char *error_string, ...)
                 nfs_mt_mutex_unlock(&nfs->nfsi->nfs_mutex);
         }
 #endif /* HAVE_MULTITHREADING */
-
-        if (old_error_string && old_error_string != oom) {
-                free(old_error_string);
-        }
-}
-
-void
-nfs_set_error_locked(struct nfs_context *nfs, char *error_string, ...)
-{
-        va_list ap;
-	char *old_error_string = nfs->error_string;
-
-        va_start(ap, error_string);
-        nfs->error_string = malloc(1024);
-        if (nfs->error_string == NULL) {
-                va_end(ap);
-                if (old_error_string && old_error_string != oom) {
-                        free(old_error_string);
-                }
-                nfs->error_string = discard_const(oom);
-                return;
-        }
-        vsnprintf(nfs->error_string, 1024, error_string, ap);
-        va_end(ap);
 
         if (old_error_string && old_error_string != oom) {
                 free(old_error_string);

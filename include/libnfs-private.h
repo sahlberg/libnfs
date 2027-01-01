@@ -1075,12 +1075,6 @@ void nfs_set_error(struct nfs_context *nfs, char *error_string, ...)
 #endif
 ;
 
-void nfs_set_error_locked(struct nfs_context *nfs, char *error_string, ...)
-#ifdef __GNUC__
- __attribute__((format(printf, 2, 3)))
-#endif
-;
-
 /*
  * Use LOG() for logging from code that has no rpc_context, and therefore no
  * log callback and no debug level to compare against. It logs unconditionally

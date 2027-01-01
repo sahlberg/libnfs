@@ -224,13 +224,7 @@ static void *nfs_mt_service_thread(void *arg)
         int ret;
         int poll_error;
 
-        /*
-         * Publish the tid before the flag the starter is waiting on. Note
-         * this is a plain store racing with a plain load in
-         * nfs_mt_service_thread_start_ss(), as it always has been, so a
-         * caller that reads nfs_get_tid() immediately after start returns may
-         * still see 0.
-         */
+        /* Publish the tid before the flag the starter is waiting on */
         nfs->rpc->tid = nfs_mt_get_tid();
         nfs->rpc->multithreading_enabled = 1;
 
