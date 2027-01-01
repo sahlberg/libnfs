@@ -27,6 +27,8 @@ int main(void) { return 77; }
 
 static unsigned char buf[BUFLEN];
 static int calls, last_status;
+static int sent, replies;
+static uint32_t call_size;
 
 static void read_cb(struct rpc_context *rpc, int status, void *data,
                     void *private_data)
@@ -35,6 +37,21 @@ static void read_cb(struct rpc_context *rpc, int status, void *data,
         calls++;
         last_status = status;
         free(private_data);
+}
+
+static void stats_cb(struct rpc_context *rpc, struct rpc_pdu_stats *stats,
+                     void *private_data)
+{
+        (void)rpc; (void)private_data;
+        if (stats->direction == CALL) {
+                /* Sent again, it is the same request */
+                CHECK(sent == 0 || stats->size == call_size);
+                CHECK(stats->status == 0 && stats->response_time == 0);
+                call_size = stats->size;
+                sent++;
+        } else {
+                replies++;
+        }
 }
 
 static void connect_cb(struct rpc_context *rpc, int status, void *data,
@@ -140,6 +157,7 @@ int main(void)
         CHECK(rpc_connect_async(rpc, "127.0.0.1", ntohs(sin.sin_port),
                                 connect_cb, NULL) == 0);
         rpc_set_resiliency(rpc, 5, 0, 0);
+        rpc_set_stats_cb(rpc, stats_cb, NULL);
 
         memset(&args, 0, sizeof(args));
         args.file.data.data_len = sizeof(fh) - 1;
@@ -166,6 +184,8 @@ int main(void)
         }
         CHECK(calls == 1);
         CHECK(last_status == RPC_STATUS_ERROR);
+        CHECK(sent == 2);
+        CHECK(replies == 2);
 
         /* Nothing is left to send, or to complete a second time. */
         peer = next_call(rpc, listener, &xid);

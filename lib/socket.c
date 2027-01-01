@@ -538,6 +538,11 @@ rpc_outqueue_sent(struct rpc_context *rpc, struct rpc_pdu *pdu)
         rpc_enqueue(&rpc->waitpdu[hash], pdu);
         rpc->waitpdu_len++;
 
+        /* A resent request still has the stats of the reply it got. */
+        pdu->pdu_stats.direction = CALL;
+        pdu->pdu_stats.size = pdu->req_size - 4;
+        pdu->pdu_stats.status = 0;
+        pdu->pdu_stats.response_time = 0;
         pdu->pdu_stats.send_timestamp = rpc_current_time_us();
         if (rpc->stats_cb) {
                 rpc->stats_cb(rpc, &pdu->pdu_stats, rpc->stats_private_data);
