@@ -2522,6 +2522,8 @@ nfs4_mount_2_cb(struct rpc_context *rpc, int status, void *command_data,
 
         memset(op, 0, sizeof(op));
 
+        /* The lease can start as soon as the server gets this */
+        rpc->nfs40_lease_start = rpc_current_time();
         i = nfs40_op_setclientid_confirm(nfs, &op[0], nfs->nfsi->clientid,
                                         nfs->nfsi->setclientid_confirm);
                
