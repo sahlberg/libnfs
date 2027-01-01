@@ -2659,6 +2659,9 @@ rpc_connect_async(struct rpc_context *rpc, const char *server, int port,
 		return -1;
 	}
 
+	/* A mount asks for a client ID again. A reconnect keeps the lost one. */
+	rpc->nfs40_state_error = 0;
+
 	return 0;
 }
 

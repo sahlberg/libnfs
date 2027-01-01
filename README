@@ -540,6 +540,7 @@ NFS4ERR_EXPIRED as terminal client-state loss.
 The operation callback receives its normal errno; rpc_service()/nfs_service()
 then fails outstanding requests and returns -1 with a client-state diagnostic,
 including when RENEW detects it. This also releases callers waiting on the
-built-in service thread. Stop that thread, if used, destroy the context and
-mount with a fresh one. Transport autoreconnect cannot repair this state.
+built-in service thread. Stop that thread, if used. Then either destroy the
+context and mount with a fresh one, or close the context's files, unmount it
+and mount it again. Transport autoreconnect cannot repair this state.
 Ordinary pathname errors remain per-operation errors.

@@ -238,6 +238,45 @@ static void renew_result(nfsstat4 error)
         close(peer);
 }
 
+static void mount_again(void)
+{
+        struct answer lost = {0}, mount = {0};
+        struct nfsfh fh = {0};
+        struct sockaddr_in addr = {.sin_family = AF_INET};
+        socklen_t len = sizeof(addr);
+        struct pollfd ready;
+        int peer, listener = socket(AF_INET, SOCK_STREAM, 0);
+        struct nfs_context *nfs = fixture(&peer);
+
+        CHECK(listener >= 0);
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        CHECK(bind(listener, (struct sockaddr *)&addr, len) == 0);
+        CHECK(listen(listener, 1) == 0);
+        CHECK(getsockname(listener, (struct sockaddr *)&addr, &len) == 0);
+        nfs_set_nfsport(nfs, ntohs(addr.sin_port));
+
+        CHECK(nfs_fstat64_async(nfs, &fh, completed, &lost) == 0);
+        respond(nfs->rpc, peer, OP_GETATTR, NFS4ERR_EXPIRED);
+        CHECK(nfs_service(nfs, POLLIN) == -1);
+
+        /* Still connected, so this fails and the state stays lost. */
+        CHECK(nfs_mount_async(nfs, "127.0.0.1", "/export", completed,
+                              &mount) == -1);
+        CHECK(nfs_service(nfs, 0) == -1);
+
+        CHECK(nfs_umount(nfs) == 0);
+        CHECK(nfs_mount_async(nfs, "127.0.0.1", "/export", completed,
+                              &mount) == 0);
+        ready.fd = nfs_get_fd(nfs);
+        ready.events = nfs_which_events(nfs);
+        CHECK(poll(&ready, 1, 2000) == 1);
+        CHECK(nfs_service(nfs, ready.revents) == 0);
+        CHECK(nfs->rpc->is_connected && mount.calls == 0);
+        nfs_destroy_context(nfs);
+        close(listener);
+        close(peer);
+}
+
 #if defined(__linux__) && defined(HAVE_MULTITHREADING)
 struct sync_result {
         struct nfs_context *nfs;
@@ -314,12 +353,14 @@ int main(void)
         stat_result(NFS4ERR_EXPIRED);
         renew_result(NFS4ERR_STALE_CLIENTID);
         renew_result(NFS4ERR_EXPIRED);
+        mount_again();
 #if defined(__linux__) && defined(HAVE_MULTITHREADING)
         background_result(NFS4ERR_STALE_CLIENTID);
         background_result(NFS4ERR_EXPIRED);
         puts("PASS: background async and synchronous callers fail without hanging");
 #endif
         puts("PASS: OPEN/GETATTR/RENEW state loss is terminal; ordinary errors remain local");
+        puts("PASS: a context that lost its state can be mounted again");
         return 0;
 }
 #endif
