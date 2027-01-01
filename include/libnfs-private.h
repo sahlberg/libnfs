@@ -387,7 +387,7 @@ struct rpc_context {
 
 	char *error_string;
 	uint64_t error_generation;
-	/* Set/read only by the RPC service owner; cleared by context destruction. */
+	/* Set/read only by the RPC service owner; cleared by rpc_connect_async(). */
 	uint32_t nfs40_state_error;
 	/* Where the NFSv4.0 server stopped in the shortest COMPOUND it refused
 	 * as too long, 0 if it has refused none. */
