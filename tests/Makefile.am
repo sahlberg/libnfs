@@ -132,3 +132,7 @@ prog_nfs3_nested_mount_CPPFLAGS = $(AM_CPPFLAGS) -I$(srcdir)/../mount
 check_PROGRAMS += prog_remount
 TESTS += prog_remount
 prog_remount_CPPFLAGS = $(AM_CPPFLAGS) -I$(srcdir)/../mount -I$(srcdir)/../nfs4 -I$(srcdir)/../portmap
+
+check_PROGRAMS += prog_nfsstat
+TESTS += prog_nfsstat
+prog_nfsstat_CPPFLAGS = $(AM_CPPFLAGS) -I$(srcdir)/../mount

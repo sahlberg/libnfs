@@ -441,6 +441,26 @@ nfs_get_error(struct nfs_context *nfs)
 	return nfs->error_string ? nfs->error_string : "";
 }
 
+int
+nfs_get_nfsstat(struct nfs_context *nfs)
+{
+        if (nfs == NULL) {
+                return 0;
+        }
+#ifdef HAVE_MULTITHREADING
+        if (nfs->rpc && nfs->rpc->multithreading_enabled &&
+            nfs->master_ctx == NULL) {
+                struct nfs_thread_context *ntc;
+
+                ntc = nfs_find_or_create_thread_ctx(nfs, 0);
+                if (ntc != NULL && ntc->has_thread_nfs) {
+                        return ntc->nfs.nfsstat;
+                }
+        }
+#endif
+        return nfs->nfsstat;
+}
+
 #ifdef HAVE_SO_BINDTODEVICE
 void
 nfs_set_interface(struct nfs_context *nfs, const char *ifname)
@@ -2271,6 +2291,7 @@ nfs4_free_fattr4(struct fattr4 *attrs)
 static int
 nfs_readonly_error(struct nfs_context *nfs, nfs_cb cb, void *private_data)
 {
+        nfs->nfsstat = 0;
         nfs_set_error(nfs, "EROFS. Readonly mount");
         cb(-EROFS, nfs, NULL, private_data);
         return 0;

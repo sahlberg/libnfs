@@ -292,6 +292,20 @@ EXTERN void nfs_set_interface(struct nfs_context *nfs, const char *ifname);
  */
 EXTERN char *nfs_get_error(struct nfs_context *nfs);
 
+/*
+ * The NFS status behind the last failed operation: an nfsstat3 on NFSv3, a
+ * mountstat3 for a refused NFSv3 mount, an nfsstat4 on NFSv4. 0 if the failure
+ * did not come from a server status. When ACCESS does not grant what open() or
+ * access() needs, this is NFS3ERR_ACCES / NFS4ERR_ACCESS.
+ * After nfs_mount() it is for the version tried last, see nfs_get_version().
+ *
+ * Only valid after a failure:
+ * - async: in its callback, before starting another operation
+ * - sync: before the next call, with no async operation in flight
+ * With the service thread running, only the sync API is covered.
+ */
+EXTERN int nfs_get_nfsstat(struct nfs_context *nfs);
+
 
 /*
  * Callback for all ASYNC nfs functions
