@@ -457,6 +457,16 @@ the following environment variables.
 - LIBNFS_TLS_CLIENT_CERT_PEM - this is the public certificate.
 - LIBNFS_TLS_CLIENT_KEY_PEM  - this is the private key.
 
+The server's certificate must be for the host name or address in the URL. If it
+has an extended key usage, that must include serverAuth or id-kp-rpcTLSServer
+(RFC 9289).
+
+libnfs uses TLS 1.3, as RFC 9289 requires. To talk to a server that only has
+TLS 1.2, or to choose other ciphers, set the environment variable
+LIBNFS_TLS_GNUTLS_PRIORITY_STRING to a gnutls priority string. It is used as is,
+except for the string "default", which is the default priority of gnutls but
+without anything older than TLS 1.3.
+
 
 DOCUMENTATION
 =============

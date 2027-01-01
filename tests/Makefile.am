@@ -95,6 +95,10 @@ TESTS += prog_nfs4_lock_state
 check_PROGRAMS += prog_tls_reconnect
 TESTS += prog_tls_reconnect
 
+check_PROGRAMS += prog_tls_handshake
+TESTS += prog_tls_handshake
+prog_tls_handshake_LDADD = $(LDADD) $(TLS_LIBS) -lpthread
+
 check_PROGRAMS += prog_nfs4_seq_refused
 TESTS += prog_nfs4_seq_refused
 
