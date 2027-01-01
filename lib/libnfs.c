@@ -217,10 +217,10 @@ nfs_set_gss3_label(struct nfs_context *nfs, const char *label)
 }
 
 int
-nfs_gss3_add_privilege(struct nfs_context *nfs, const char *name,
+nfs_gss3_add_privilege(struct nfs_context *nfs, const char *priv,
                        const void *data, size_t len)
 {
-        if (rpc_gss3_add_privilege(nfs->rpc, name, data, len) < 0) {
+        if (rpc_gss3_add_privilege(nfs->rpc, priv, data, len) < 0) {
                 nfs_set_error(nfs, "%s", rpc_get_error(nfs->rpc));
                 return -1;
         }
@@ -550,22 +550,22 @@ nfs_set_context_args(struct nfs_context *nfs, const char *arg, const char *val)
                         return -1;
                 }
 	} else if (nfs->rpc && !strcmp(arg, "gss3priv")) {
-                char *name = strdup(val);
+                char *priv = strdup(val);
                 char *data;
                 size_t len = 0;
                 int ret;
 
-                if (name == NULL) {
+                if (priv == NULL) {
                         nfs_set_error(nfs, "Out of memory");
                         return -1;
                 }
-                data = strchr(name, ':');
+                data = strchr(priv, ':');
                 if (data != NULL) {
                         *data++ = '\0';
                         len = strlen(data);
                 }
-                ret = nfs_gss3_add_privilege(nfs, name, data, len);
-                free(name);
+                ret = nfs_gss3_add_privilege(nfs, priv, data, len);
+                free(priv);
                 if (ret < 0) {
                         return -1;
                 }
