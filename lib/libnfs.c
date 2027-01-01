@@ -2268,14 +2268,20 @@ nfs4_free_fattr4(struct fattr4 *attrs)
         memset(attrs, 0, sizeof(*attrs));
 }
 
+static int
+nfs_readonly_error(struct nfs_context *nfs, nfs_cb cb, void *private_data)
+{
+        nfs_set_error(nfs, "EROFS. Readonly mount");
+        cb(-EROFS, nfs, NULL, private_data);
+        return 0;
+}
+
 int
 nfs_open2_async(struct nfs_context *nfs, const char *path, int flags,
                 int mode, nfs_cb cb, void *private_data)
 {
         if (nfs->nfsi->readonly && (flags & (O_WRONLY|O_RDWR|O_APPEND|O_CREAT|O_TRUNC))) {
-                nfs_set_error(nfs, "EROFS. Readonly mount");
-                cb(-EROFS, nfs, NULL, private_data);
-                return 0;
+                return nfs_readonly_error(nfs, cb, private_data);
         }
 
 	switch (nfs->nfsi->version) {
@@ -2802,9 +2808,7 @@ nfs_truncate_async(struct nfs_context *nfs, const char *path, uint64_t length,
                    nfs_cb cb, void *private_data)
 {
         if (nfs->nfsi->readonly) {
-                nfs_set_error(nfs, "EROFS. Readonly mount");
-                cb(-EROFS, nfs, NULL, private_data);
-                return 0;
+                return nfs_readonly_error(nfs, cb, private_data);
         }
 
 	switch (nfs->nfsi->version) {
@@ -2827,9 +2831,7 @@ nfs_mkdir2_async(struct nfs_context *nfs, const char *path, int mode,
                  nfs_cb cb, void *private_data)
 {
         if (nfs->nfsi->readonly) {
-                nfs_set_error(nfs, "EROFS. Readonly mount");
-                cb(-EROFS, nfs, NULL, private_data);
-                return 0;
+                return nfs_readonly_error(nfs, cb, private_data);
         }
 
 	switch (nfs->nfsi->version) {
@@ -2859,9 +2861,7 @@ nfs_rmdir_async(struct nfs_context *nfs, const char *path, nfs_cb cb,
                  void *private_data)
 {
         if (nfs->nfsi->readonly) {
-                nfs_set_error(nfs, "EROFS. Readonly mount");
-                cb(-EROFS, nfs, NULL, private_data);
-                return 0;
+                return nfs_readonly_error(nfs, cb, private_data);
         }
 
 	switch (nfs->nfsi->version) {
@@ -2884,9 +2884,7 @@ nfs_creat_async(struct nfs_context *nfs, const char *path,
                 int mode, nfs_cb cb, void *private_data)
 {
         if (nfs->nfsi->readonly) {
-                nfs_set_error(nfs, "EROFS. Readonly mount");
-                cb(-EROFS, nfs, NULL, private_data);
-                return 0;
+                return nfs_readonly_error(nfs, cb, private_data);
         }
 
 	switch (nfs->nfsi->version) {
@@ -2911,9 +2909,7 @@ nfs_unlink_async(struct nfs_context *nfs, const char *path, nfs_cb cb,
                   void *private_data)
 {
         if (nfs->nfsi->readonly) {
-                nfs_set_error(nfs, "EROFS. Readonly mount");
-                cb(-EROFS, nfs, NULL, private_data);
-                return 0;
+                return nfs_readonly_error(nfs, cb, private_data);
         }
 
 	switch (nfs->nfsi->version) {
@@ -2936,9 +2932,7 @@ nfs_mknod_async(struct nfs_context *nfs, const char *path, int mode, int dev,
                  nfs_cb cb, void *private_data)
 {
         if (nfs->nfsi->readonly) {
-                nfs_set_error(nfs, "EROFS. Readonly mount");
-                cb(-EROFS, nfs, NULL, private_data);
-                return 0;
+                return nfs_readonly_error(nfs, cb, private_data);
         }
 
 	switch (nfs->nfsi->version) {
@@ -3201,9 +3195,7 @@ nfs_chmod_async(struct nfs_context *nfs, const char *path, int mode,
                 nfs_cb cb, void *private_data)
 {
         if (nfs->nfsi->readonly) {
-                nfs_set_error(nfs, "EROFS. Readonly mount");
-                cb(-EROFS, nfs, NULL, private_data);
-                return 0;
+                return nfs_readonly_error(nfs, cb, private_data);
         }
 
 	switch (nfs->nfsi->version) {
@@ -3228,9 +3220,7 @@ nfs_lchmod_async(struct nfs_context *nfs, const char *path, int mode,
                  nfs_cb cb, void *private_data)
 {
         if (nfs->nfsi->readonly) {
-                nfs_set_error(nfs, "EROFS. Readonly mount");
-                cb(-EROFS, nfs, NULL, private_data);
-                return 0;
+                return nfs_readonly_error(nfs, cb, private_data);
         }
 
 	switch (nfs->nfsi->version) {
@@ -3255,9 +3245,7 @@ nfs_fchmod_async(struct nfs_context *nfs, struct nfsfh *nfsfh, int mode,
                   nfs_cb cb, void *private_data)
 {
         if (nfs->nfsi->readonly) {
-                nfs_set_error(nfs, "EROFS. Readonly mount");
-                cb(-EROFS, nfs, NULL, private_data);
-                return 0;
+                return nfs_readonly_error(nfs, cb, private_data);
         }
 
 	switch (nfs->nfsi->version) {
@@ -3280,9 +3268,7 @@ nfs4_fset_sec_label_async(struct nfs_context *nfs, struct nfsfh *nfsfh,
                           const char *label, nfs_cb cb, void *private_data)
 {
         if (nfs->nfsi->readonly) {
-                nfs_set_error(nfs, "EROFS. Readonly mount");
-                cb(-EROFS, nfs, NULL, private_data);
-                return 0;
+                return nfs_readonly_error(nfs, cb, private_data);
         }
 
 	switch (nfs->nfsi->version) {
@@ -3317,9 +3303,7 @@ nfs_chown_async(struct nfs_context *nfs, const char *path, int uid, int gid,
                 nfs_cb cb, void *private_data)
 {
         if (nfs->nfsi->readonly) {
-                nfs_set_error(nfs, "EROFS. Readonly mount");
-                cb(-EROFS, nfs, NULL, private_data);
-                return 0;
+                return nfs_readonly_error(nfs, cb, private_data);
         }
 
 	switch (nfs->nfsi->version) {
@@ -3344,9 +3328,7 @@ nfs_lchown_async(struct nfs_context *nfs, const char *path, int uid, int gid,
                  nfs_cb cb, void *private_data)
 {
         if (nfs->nfsi->readonly) {
-                nfs_set_error(nfs, "EROFS. Readonly mount");
-                cb(-EROFS, nfs, NULL, private_data);
-                return 0;
+                return nfs_readonly_error(nfs, cb, private_data);
         }
 
 	switch (nfs->nfsi->version) {
@@ -3371,9 +3353,7 @@ nfs_fchown_async(struct nfs_context *nfs, struct nfsfh *nfsfh, int uid,
                  int gid, nfs_cb cb, void *private_data)
 {
         if (nfs->nfsi->readonly) {
-                nfs_set_error(nfs, "EROFS. Readonly mount");
-                cb(-EROFS, nfs, NULL, private_data);
-                return 0;
+                return nfs_readonly_error(nfs, cb, private_data);
         }
 
 	switch (nfs->nfsi->version) {
@@ -3398,9 +3378,7 @@ nfs_utimes_async(struct nfs_context *nfs, const char *path,
                  struct timeval *times, nfs_cb cb, void *private_data)
 {
         if (nfs->nfsi->readonly) {
-                nfs_set_error(nfs, "EROFS. Readonly mount");
-                cb(-EROFS, nfs, NULL, private_data);
-                return 0;
+                return nfs_readonly_error(nfs, cb, private_data);
         }
 
 	switch (nfs->nfsi->version) {
@@ -3425,9 +3403,7 @@ nfs_lutimes_async(struct nfs_context *nfs, const char *path,
                   struct timeval *times, nfs_cb cb, void *private_data)
 {
         if (nfs->nfsi->readonly) {
-                nfs_set_error(nfs, "EROFS. Readonly mount");
-                cb(-EROFS, nfs, NULL, private_data);
-                return 0;
+                return nfs_readonly_error(nfs, cb, private_data);
         }
 
 	switch (nfs->nfsi->version) {
@@ -3452,9 +3428,7 @@ nfs_utime_async(struct nfs_context *nfs, const char *path,
                 struct utimbuf *times, nfs_cb cb, void *private_data)
 {
         if (nfs->nfsi->readonly) {
-                nfs_set_error(nfs, "EROFS. Readonly mount");
-                cb(-EROFS, nfs, NULL, private_data);
-                return 0;
+                return nfs_readonly_error(nfs, cb, private_data);
         }
 
 	switch (nfs->nfsi->version) {
@@ -3536,9 +3510,7 @@ nfs_rename_async(struct nfs_context *nfs, const char *oldpath,
                   const char *newpath, nfs_cb cb, void *private_data)
 {
         if (nfs->nfsi->readonly) {
-                nfs_set_error(nfs, "EROFS. Readonly mount");
-                cb(-EROFS, nfs, NULL, private_data);
-                return 0;
+                return nfs_readonly_error(nfs, cb, private_data);
         }
 
 	switch (nfs->nfsi->version) {
@@ -3563,9 +3535,7 @@ nfs_link_async(struct nfs_context *nfs, const char *oldpath,
                const char *newpath, nfs_cb cb, void *private_data)
 {
         if (nfs->nfsi->readonly) {
-                nfs_set_error(nfs, "EROFS. Readonly mount");
-                cb(-EROFS, nfs, NULL, private_data);
-                return 0;
+                return nfs_readonly_error(nfs, cb, private_data);
         }
 
 	switch (nfs->nfsi->version) {
