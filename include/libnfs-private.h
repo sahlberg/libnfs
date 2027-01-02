@@ -188,6 +188,12 @@ struct rpc_queue {
  */
 #define NFS_MAX_RECV_XFER_SIZE \
         MIN(NFS_MAX_XFER_SIZE, MAX_FRAGMENT_SIZE - 4096)
+
+/*
+ * The largest READDIR we ask for over RDMA. With the room for the headers
+ * this makes a reply chunk of 1M, the most that servers usually transfer.
+ */
+#define NFS_MAX_RDMA_READDIR_SIZE ((1024 - 64) * 1024)
 #define ZDR_ENCODE_OVERHEAD 1024
 #define ZDR_ENCODEBUF_MINSIZE 4096
 
@@ -810,6 +816,13 @@ struct rpc_pdu {
                                         * application.
                                         * Used to clamp long reads.
                                         */
+
+        /*
+         * The most data this call lets the server return in the reply proper,
+         * f.e. the maxcount of a READDIRPLUS. 0 when the reply is small.
+         * RDMA has to provide the memory for the reply with the call.
+         */
+        size_t max_reply_data;
 
 	
         /*

@@ -900,10 +900,13 @@ rdma_send_pdu(struct rpc_context *rpc, struct rpc_pdu *pdu)
         } else {
                 struct ibv_mr *mr = slot->reply_mr;
                 char *buf = slot->reply_buf;
+                size_t data = pdu->in.base ? pdu->requested_read_count :
+                        MIN(pdu->max_reply_data, NFS_MAX_RECV_XFER_SIZE);
 
                 slot->reply_size = RPCRDMA_REPLY_SIZE;
-                if (pdu->in.base) {
-                        slot->reply_size += pdu->requested_read_count;
+                if (pdu->in.base ||
+                    data > RPCRDMA_REPLY_SIZE - RPCRDMA_INLINE) {
+                        slot->reply_size += data;
                         slot->big_reply = malloc(slot->reply_size);
                         if (slot->big_reply == NULL) {
                                 goto failed;

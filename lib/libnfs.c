@@ -275,6 +275,9 @@ nfs_set_transport(struct nfs_context *nfs, enum rpc_transport transport)
 	}
 
 	nfs->rpc->wanted_transport = transport;
+	/* The limit depends on the transport */
+	nfs_set_readdir_max_buffer_size(nfs, nfs->nfsi->readdir_dircount,
+	                                nfs->nfsi->readdir_maxcount);
 	return 0;
 }
 
@@ -3754,12 +3757,14 @@ nfs_set_readdir_max_buffer_size(struct nfs_context *nfs,
                                 uint32_t maxcount) {
         size_t dircount_adjusted = dircount;
         size_t maxcount_adjusted = maxcount;
+        size_t max = nfs->rpc->wanted_transport == RPC_TRANSPORT_RDMA ?
+                NFS_MAX_RDMA_READDIR_SIZE : NFS_MAX_RECV_XFER_SIZE;
 
-        dircount_adjusted = MIN(dircount_adjusted, NFS_MAX_RECV_XFER_SIZE);
+        dircount_adjusted = MIN(dircount_adjusted, max);
         dircount_adjusted = MAX(dircount_adjusted, NFS_MIN_XFER_SIZE);
         dircount_adjusted = (dircount_adjusted / 4096) * 4096;
 
-        maxcount_adjusted = MIN(maxcount_adjusted, NFS_MAX_RECV_XFER_SIZE);
+        maxcount_adjusted = MIN(maxcount_adjusted, max);
         maxcount_adjusted = MAX(maxcount_adjusted, NFS_MIN_XFER_SIZE);
         maxcount_adjusted = (maxcount_adjusted / 4096) * 4096;
 

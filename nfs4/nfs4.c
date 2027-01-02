@@ -1430,6 +1430,24 @@ struct rpc_pdu *rpc_nfs4_null_task(struct rpc_context *rpc, rpc_cb cb,
 	return pdu;
 }
 
+/* The most READ and READDIR data the reply to a COMPOUND can carry */
+static size_t nfs4_max_reply_data(const struct COMPOUND4args *args)
+{
+	size_t max = 0;
+	uint32_t i;
+
+	for (i = 0; i < args->argarray.argarray_len; i++) {
+		const nfs_argop4 *op = &args->argarray.argarray_val[i];
+
+		if (op->argop == OP_READ) {
+			max += op->nfs_argop4_u.opread.count;
+		} else if (op->argop == OP_READDIR) {
+			max += op->nfs_argop4_u.opreaddir.maxcount;
+		}
+	}
+	return max;
+}
+
 static struct rpc_pdu *rpc_nfs4_compound_task_auth(struct rpc_context *rpc,
                                                    rpc_cb cb,
                                                    struct COMPOUND4args *args,
@@ -1479,6 +1497,7 @@ static struct rpc_pdu *rpc_nfs4_compound_task_auth(struct rpc_context *rpc,
 #ifdef HAVE_NFS4_2
         nfs4_pdu_note_delay(pdu, args);
 #endif
+	pdu->max_reply_data = nfs4_max_reply_data(args);
 
 	if (rpc_queue_pdu(rpc, pdu) != 0) {
 		rpc_set_error(rpc, "Out of memory. Failed to queue pdu for "
